@@ -129,10 +129,11 @@ async def test_comment_to_pdf_dm_automation_and_deduplication(tmp_path: Path):
     ignored = await svc.process_comment_event(comment_id="c_001", text="Nice video bro!", username="student1")
     assert ignored["status"] == "IGNORED_NO_KEYWORD"
 
-    # 2. PDF comment triggers DM with Master PDF + Problem #01 PDF + LeetCode URL
+    # 2. PDF comment triggers direct PDF file DM + "Sent to your DMs" comment reply
     sent = await svc.process_comment_event(comment_id="c_002", text="PDF", username="student2", dry_run=True)
     assert sent["status"] == "DRY_RUN_SENT"
-    assert "/api/dsa/pdf/latest" in sent["message"]
+    assert "/api/dsa/pdf/latest" in sent["pdf_attachment_url"]
+    assert "Sent to your DMs" in sent["comment_reply"]
 
     # Simulate already SENT / REPLIED_IN_COMMENTS deduplication
     await svc._record_log({"comment_id": "c_sent_99", "status": "SENT"})

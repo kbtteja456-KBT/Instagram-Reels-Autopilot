@@ -143,16 +143,34 @@ class DSACommentDMService:
         problem_index: Optional[int] = None,
         commenter_username: str = "",
         dry_run: bool = False,
-        fallback_to_comment_reply: bool = True,
+        fallback_to_comment_reply: bool = False,
     ) -> Dict[str, Any]:
-        """Send Instagram Private Reply DM first; falls back to official Comment Reply if DM permission absent."""
+        """Send direct PDF file attachment into the commenter's Instagram DM, then reply on comment.
+
+        Uses Meta's official `attachment: {type: "file"}` payload (PDF <= 25 MB, no text link),
+        then posts `Sent to your DMs!` on the comment ONLY after DM API confirms 200 OK.
+        """
         if await self._is_processed(comment_id):
             return {"status": "SKIPPED_DUPLICATE", "comment_id": comment_id}
 
-        dm_text = self.build_dm_message(problem_index=problem_index)
+        base_url = settings.clean_public_media_base_url
+        pdf_url = f"{base_url}/api/dsa/pdf/latest"
         token = settings.effective_instagram_token
         ig_id = settings.effective_instagram_account_id
         api_ver = settings.instagram_api_version
+
+        dm_payload = {
+            "recipient": {"comment_id": comment_id},
+            "message": {
+                "attachment": {
+                    "type": "file",
+                    "payload": {
+                        "url": pdf_url,
+                        "is_reusable": True,
+                    },
+                }
+            },
+        }
 
         if dry_run or token.startswith("mock_"):
             entry = {
@@ -160,27 +178,38 @@ class DSACommentDMService:
                 "username": commenter_username,
                 "problem_index": problem_index,
                 "status": "DRY_RUN_SENT" if dry_run else "MOCK_SENT",
-                "message": dm_text,
+                "pdf_attachment_url": pdf_url,
+                "comment_reply": f"@{commenter_username} Sent to your DMs! Check your inbox." if commenter_username else "Sent to your DMs! Check your inbox.",
                 "timestamp": datetime.now(timezone.utc).isoformat(),
             }
             await self._record_log(entry)
             return entry
 
         url = f"https://graph.facebook.com/{api_ver}/{ig_id}/messages"
-        payload = {
-            "recipient": {"comment_id": comment_id},
-            "message": {"text": dm_text},
-        }
-
-        async with httpx.AsyncClient(timeout=30.0) as client:
+        async with httpx.AsyncClient(timeout=45.0) as client:
             resp = await client.post(
                 url,
                 params={"access_token": token},
-                json=payload,
+                json=dm_payload,
             )
             data = resp.json()
 
         if resp.status_code == 200 and "error" not in data:
+            # DM with direct PDF attachment succeeded! Now reply publicly on comment: "Sent to your DMs"
+            prefix = f"@{commenter_username} " if commenter_username else ""
+            confirm_msg = f"{prefix}Sent to your DMs! Check your inbox."
+            reply_id = None
+            try:
+                async with httpx.AsyncClient(timeout=20.0) as client:
+                    r_rep = await client.post(
+                        f"https://graph.facebook.com/{api_ver}/{comment_id}/replies",
+                        params={"message": confirm_msg, "access_token": token},
+                    )
+                    if r_rep.status_code == 200:
+                        reply_id = r_rep.json().get("id")
+            except Exception as rep_err:
+                logger.warning(f"[DSACommentDM] PDF DM sent, but confirm comment reply note: {rep_err}")
+
             entry = {
                 "comment_id": comment_id,
                 "username": commenter_username,
@@ -188,10 +217,11 @@ class DSACommentDMService:
                 "status": "SENT",
                 "message_id": data.get("message_id") or data.get("id"),
                 "recipient_id": data.get("recipient_id"),
+                "reply_id": reply_id,
                 "timestamp": datetime.now(timezone.utc).isoformat(),
             }
             await self._record_log(entry)
-            logger.info(f"[DSACommentDM] Sent PDF DM for comment {comment_id} (@{commenter_username})")
+            logger.info(f"[DSACommentDM] Sent direct PDF file DM + confirmed reply for @{commenter_username}")
             return entry
 
         err = data.get("error", {})
@@ -220,7 +250,7 @@ class DSACommentDMService:
             "timestamp": datetime.now(timezone.utc).isoformat(),
         }
         await self._record_log(entry)
-        logger.warning(f"[DSACommentDM] Private reply status={status_tag} on comment {comment_id}: {msg}")
+        logger.warning(f"[DSACommentDM] Direct PDF DM blocked ({status_tag}) on comment {comment_id}: {msg}")
         return entry
 
     async def process_comment_event(
