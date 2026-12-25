@@ -1,0 +1,45 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+.venv/
+
+# Environment secrets (DO NOT COMMIT!)
+.env
+.env.local
+
+# Media storage & output videos
+media_storage/temp/
+media_storage/audio/
+media_storage/reels/
+media_storage/thumbnails/
+*.mp4
+*.mp3
+*.ass
+
+# Top-Company DSA caches (keep dsa_series/pdfs/ and dsa_series/logs/dsa_state.json for cloud state!)
+dsa_series/audio_cache/
+dsa_series/generated_videos/
+dsa_series/keyframes/
+dsa_series/packages/
+dsa_series/subtitles/
+dsa_series/video_prompts/
+dsa_series/logs/*.jsonl
+third_party/
+
+# Node / Frontend
+node_modules/
+frontend/node_modules/
+frontend/dist/
+.vite/
+
+# OS and IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.log

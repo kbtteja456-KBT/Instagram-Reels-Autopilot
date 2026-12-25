@@ -1,0 +1,22 @@
+name: Top-Company DSA Reels Cloud Trigger (2x Daily IST)
+
+on:
+  schedule:
+    # 07:00 AM IST (01:30 UTC) and 06:00 PM IST (12:30 UTC)
+    - cron: '30 1 * * *'
+    - cron: '30 12 * * *'
+  workflow_dispatch:
+
+jobs:
+  trigger_render_tick:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Render Cloud Backend Cron Tick
+        env:
+          RENDER_BACKEND_URL: ${{ secrets.RENDER_BACKEND_URL }}
+        run: |
+          if [ -z "$RENDER_BACKEND_URL" ]; then
+            echo "Set RENDER_BACKEND_URL secret (e.g. https://instagram-autopilot-backend.onrender.com) in GitHub Repository Secrets."
+            exit 0
+          fi
+          curl -fsS -X POST "${RENDER_BACKEND_URL%/}/api/dsa/cron/tick"

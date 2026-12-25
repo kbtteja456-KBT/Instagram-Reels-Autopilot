@@ -1,0 +1,98 @@
+{
+  "problems": {
+    "1": {
+      "problem_index": 1,
+      "leetcode_number": 42,
+      "title": "Trapping Rain Water",
+      "slot_day": 1,
+      "slot_number": 1,
+      "companies": [
+        "Google",
+        "Amazon",
+        "Meta"
+      ],
+      "video_status": "GENERATED",
+      "video_path": "C:\\Users\\DELL\\OneDrive\\Desktop\\inst\\dsa_series\\generated_videos\\dsa_01_lc42.mp4",
+      "subtitle_path": "C:\\Users\\DELL\\OneDrive\\Desktop\\inst\\dsa_series\\subtitles\\dsa_01_lc42.ass",
+      "preview_keyframe_path": "C:\\Users\\DELL\\OneDrive\\Desktop\\inst\\dsa_series\\keyframes\\dsa_042_anchor_frame.png",
+      "h3_prompts_path": "C:\\Users\\DELL\\OneDrive\\Desktop\\inst\\dsa_series\\video_prompts\\dsa_01_h3_prompts.json",
+      "approved_for_publish": true,
+      "publish_status": "PUBLISHED",
+      "instagram_media_id": "17985805485146538",
+      "instagram_url": "https://www.instagram.com/reel/DhXYLQDI0Bw/",
+      "published_at": "2026-12-25T08:45:21.790000+00:00",
+      "duration_seconds": 68.3,
+      "tts_source": "gemini_tts:gemini-2.5-flash-preview-tts:Charon",
+      "pre_verified": true,
+      "post_verified": true,
+      "verification_report": {
+        "pre": {
+          "stage": "PRE_RENDER",
+          "passed": true,
+          "passes_completed": 3,
+          "results": [
+            {
+              "pass": 1,
+              "passed": true,
+              "errors": []
+            },
+            {
+              "pass": 2,
+              "passed": true,
+              "errors": []
+            },
+            {
+              "pass": 3,
+              "passed": true,
+              "errors": []
+            }
+          ]
+        },
+        "post": {
+          "stage": "POST_RENDER",
+          "passed": true,
+          "passes_completed": 2,
+          "latest": {
+            "pass": 2,
+            "passed": true,
+            "resolution": "1080x1920",
+            "fps": 30.0,
+            "duration": 68.3,
+            "mean_volume_db": -16.7,
+            "subtitle_events": 50,
+            "qc_score": 100.0,
+            "keyframes": [
+              {
+                "timestamp_sec": 2.5,
+                "path": "C:\\Users\\DELL\\OneDrive\\Desktop\\inst\\dsa_series\\keyframes\\verification\\verify_dsa_01_lc42_f1.png",
+                "bytes": 526507,
+                "md5": "8318513eb643"
+              },
+              {
+                "timestamp_sec": 24.59,
+                "path": "C:\\Users\\DELL\\OneDrive\\Desktop\\inst\\dsa_series\\keyframes\\verification\\verify_dsa_01_lc42_f2.png",
+                "bytes": 604203,
+                "md5": "157e14db59b5"
+              },
+              {
+                "timestamp_sec": 46.44,
+                "path": "C:\\Users\\DELL\\OneDrive\\Desktop\\inst\\dsa_series\\keyframes\\verification\\verify_dsa_01_lc42_f3.png",
+                "bytes": 613182,
+                "md5": "c6ae8ada36a6"
+              },
+              {
+                "timestamp_sec": 65.8,
+                "path": "C:\\Users\\DELL\\OneDrive\\Desktop\\inst\\dsa_series\\keyframes\\verification\\verify_dsa_01_lc42_f4.png",
+                "bytes": 678258,
+                "md5": "0019c43038bc"
+              }
+            ],
+            "errors": []
+          }
+        }
+      },
+      "last_error": null,
+      "updated_at": "2026-12-25T08:45:21.799029+00:00"
+    }
+  }
+}
