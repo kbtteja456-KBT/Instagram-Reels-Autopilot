@@ -116,6 +116,19 @@ async def get_slots_published_today(now: datetime, tz: zoneinfo.ZoneInfo) -> int
             count = max(r_count, q_count, d_count)
     except Exception as e:
         logger.warning(f"[AutopilotScheduler] DB check note: {e}")
+
+    try:
+        from backend.app.dsa.storage import DSAStore
+        states = await DSAStore().list_states()
+        local_dsa_count = sum(
+            1 for s in states
+            if s.publish_status == "PUBLISHED" and s.published_at and (
+                s.published_at >= start_of_day_utc.isoformat() or s.published_at.startswith(today_str)
+            )
+        )
+        count = max(count, local_dsa_count)
+    except Exception:
+        pass
     return count
 
 
