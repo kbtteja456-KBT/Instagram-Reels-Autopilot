@@ -12,6 +12,7 @@ Matches the viral visual craft of modern Tinglish coding explainers:
 """
 
 import asyncio
+import gc
 import json
 import math
 import re
@@ -488,7 +489,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             k_parts = []
             for word, ws, we in grp:
                 cs = max(12, int(round((we - ws) * 100)))
-                clean_w = word.replace("{", "(").replace("}", ")")
+                clean_w = word.replace("{", "(").replace("}", ")").replace("—", "-").replace("–", "-")
                 k_parts.append(f"{{\\kf{cs}}}{clean_w}")
             events.append(
                 f"Dialogue: 0,{_fmt_ass_time(p_start)},{_fmt_ass_time(p_end)},Default,,0,0,0,,{' '.join(k_parts)}"
@@ -509,7 +510,7 @@ async def _synthesize_voice(
     so video generation and Instagram posting abort safely.
     """
     clean = text.replace("&", " and ").strip()
-    style_prompt = "Speak energetically, fast-paced, and clearly like a friendly Telugu tech mentor explaining a Python coding interview problem:"
+    style_prompt = "Speak naturally, warmly, and clearly in conversational Telugu-English (Tenglish) like a friendly South Indian coding mentor talking to friends — smooth Telugu pronunciation, clear English coding terms, confident medium-fast pace:"
     model_name = getattr(settings, "gemini_tts_model", "gemini-2.5-pro-preview-tts")
     voice_name = getattr(settings, "gemini_tts_voice", "Charon")
 
@@ -714,27 +715,33 @@ async def render_dsa_reel(
     from backend.app.dsa.canvas_renderer import render_30fps_canvas_video
     raw_vid = work_dir / "silent.mp4"
     await asyncio.to_thread(render_30fps_canvas_video, pkg, canvas_timings, raw_vid)
+    gc.collect()
 
     # Extract crisp anchor keyframe <Picture 1> directly from 30fps studio render
     anchor_png = root / "keyframes" / f"dsa_{pkg.leetcode_number:03d}_anchor_frame.png"
     subprocess.run([ffmpeg_bin, "-y", "-ss", "2.5", "-i", str(raw_vid), "-vframes", "1", str(anchor_png)], capture_output=True, check=True)
 
-    # 5. Burn Karaoke Subtitles + Mux Mixed Audio
+    # 5. Burn Karaoke Subtitles + Mux Mixed Audio (low-RAM threads=1 + safe retry)
     out_mp4 = root / "generated_videos" / f"dsa_{pkg.problem_index:02d}_lc{pkg.leetcode_number}.mp4"
     ass_esc = ass_path.resolve().as_posix().replace(":", "\\:")
-    mux = subprocess.run(
-        [
-            ffmpeg_bin, "-y", "-i", str(raw_vid), "-i", str(mixed_audio),
-            "-vf", f"ass='{ass_esc}'",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-threads", "2",
-            "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
-            "-movflags", "+faststart", "-shortest", str(out_mp4),
-        ],
-        capture_output=True,
-        text=True,
-    )
-    if mux.returncode != 0:
-        raise RuntimeError(f"FFmpeg DSA mux failed: {mux.stderr[-500:]}")
+    mux_cmd = [
+        ffmpeg_bin, "-y", "-filter_threads", "1", "-filter_complex_threads", "1",
+        "-i", str(raw_vid), "-i", str(mixed_audio),
+        "-vf", f"ass='{ass_esc}'",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-threads", "1",
+        "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+        "-movflags", "+faststart", "-shortest", str(out_mp4),
+    ]
+    mux = None
+    for attempt in range(2):
+        mux = subprocess.run(mux_cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if mux.returncode == 0:
+            break
+        logger.warning(f"[DSAEngine] FFmpeg mux retry {attempt + 1}/2 after transient failure...")
+        gc.collect()
+        await asyncio.sleep(1.5)
+    if mux is None or mux.returncode != 0:
+        raise RuntimeError(f"FFmpeg DSA mux failed: {(mux.stderr if mux else '')[-800:]}")
 
     shutil.rmtree(work_dir, ignore_errors=True)
     probe = probe_video_stream(str(out_mp4))
