@@ -325,7 +325,7 @@ async def cloud_cron_tick() -> Dict[str, Any]:
         due_slot = 2
 
     slot_queued = False
-    if due_slot is not None:
+    if due_slot is not None and getattr(settings, "enable_render_in_cloud_cron", False):
         sig = f"{today_str}_slot{due_slot}"
         if sig not in _cron_inflight_slots:
             _cron_inflight_slots.add(sig)

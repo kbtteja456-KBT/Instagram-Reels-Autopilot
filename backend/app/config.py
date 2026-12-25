@@ -111,6 +111,7 @@ class Settings(BaseSettings):
     whatsapp_access_token: Optional[str] = None
     meta_webhook_verify_token: str = "python30_verify_token"
     enable_comment_dm_polling: bool = False  # Set true after granting instagram_manage_messages
+    enable_render_in_cloud_cron: bool = False  # Heavy 30fps rendering runs in GitHub Actions (7 GB RAM)
     python30_publish_time_ist: str = "19:00"
     python30_require_approval: bool = True
 

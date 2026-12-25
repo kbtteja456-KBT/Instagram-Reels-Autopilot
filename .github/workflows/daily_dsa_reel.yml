@@ -1,0 +1,117 @@
+name: Daily DSA Reel Renderer & Publisher
+
+on:
+  schedule:
+    # 07:00 IST = 01:30 UTC (Slot 1 — Morning)
+    - cron: "30 1 * * *"
+    # 18:00 IST = 12:30 UTC (Slot 2 — Evening)
+    - cron: "30 12 * * *"
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: "Slot to run (1 = Morning 07:00 IST, 2 = Evening 18:00 IST)"
+        required: true
+        default: "2"
+        type: choice
+        options:
+          - "1"
+          - "2"
+      problem_index:
+        description: "Optional problem number override (e.g., 2). Leave blank to auto-pick next."
+        required: false
+        default: ""
+        type: string
+      dry_run:
+        description: "Render & verify only (do not publish to Instagram)"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: daily-dsa-reel
+  cancel-in-progress: false
+
+jobs:
+  render-and-publish:
+    runs-on: ubuntu-latest # 7 GB RAM free — prevents Render 512 MB OOM crashes
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install system dependencies (FFmpeg & fonts)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ffmpeg \
+            fonts-liberation \
+            fonts-dejavu-core \
+            fonts-freefont-ttf \
+            libsm6 \
+            libxext6
+
+      - name: Install Python dependencies & Playwright Chromium
+        run: |
+          pip install --no-cache-dir --upgrade pip
+          pip install --no-cache-dir -r backend/requirements.txt
+          playwright install --with-deps chromium
+
+      - name: Render, verify (3x Pre + 3x Post), and publish DSA Reel
+        env:
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          MONGODB_DB_NAME: ${{ secrets.MONGODB_DB_NAME || 'instagram_autopilot' }}
+          INSTAGRAM_ACCOUNT_ID: ${{ secrets.INSTAGRAM_ACCOUNT_ID }}
+          INSTAGRAM_ACCESS_TOKEN: ${{ secrets.INSTAGRAM_ACCESS_TOKEN }}
+          META_APP_ID: ${{ secrets.META_APP_ID }}
+          META_APP_SECRET: ${{ secrets.META_APP_SECRET }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
+          GEMINI_TTS_MODEL: ${{ secrets.GEMINI_TTS_MODEL || 'gemini-2.5-flash-preview-tts' }}
+          GEMINI_TTS_VOICE: ${{ secrets.GEMINI_TTS_VOICE || 'Charon' }}
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          BREVO_SENDER_EMAIL: ${{ secrets.BREVO_SENDER_EMAIL }}
+          BREVO_SENDER_NAME: ${{ secrets.BREVO_SENDER_NAME || 'Python DSA Autopilot' }}
+          ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO }}
+          ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          TIMEZONE: Asia/Kolkata
+          DAILY_REEL_LIMIT: "2"
+          ZERO_COST_MODE: "true"
+          ENABLE_INTERNAL_SCHEDULER: "false"
+        run: |
+          SLOT="${{ github.event.inputs.slot }}"
+          if [ -z "$SLOT" ]; then
+            if [ "${{ github.event.schedule }}" = "30 1 * * *" ]; then
+              SLOT="1"
+            else
+              SLOT="2"
+            fi
+          fi
+          ARGS="--slot $SLOT"
+          if [ -n "${{ github.event.inputs.problem_index }}" ]; then
+            ARGS="$ARGS --problem ${{ github.event.inputs.problem_index }}"
+          fi
+          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
+            ARGS="$ARGS --dry-run"
+          fi
+          echo "Running: python scripts/run_dsa_slot.py $ARGS"
+          python scripts/run_dsa_slot.py $ARGS
+
+      - name: Upload rendered Reel artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsa-reel-${{ github.run_number }}
+          path: |
+            dsa_series/generated_videos/*.mp4
+            dsa_series/logs/*.json
+          if-no-files-found: ignore
+          retention-days: 7
