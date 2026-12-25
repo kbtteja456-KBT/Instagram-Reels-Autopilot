@@ -24,6 +24,9 @@ async def run_slot_pipeline(slot_index: int) -> None:
                 res = await dsa_sched.execute_daily_slot(slot_index=slot_index, auto_publish=True, dry_run=False)
                 logger.info(f"[AutopilotScheduler] DSA Slot {slot_index} (Problem #{next_idx}) finished: {res.get('status')}")
                 return
+            else:
+                logger.info("[AutopilotScheduler] All 60 Season 1 DSA problems published! Ready for Season 2 (How Computers, Apps & OS Work).")
+                return
         except Exception as dsa_err:
             logger.error(f"[AutopilotScheduler] DSA Slot {slot_index} aborted safely: {dsa_err}", exc_info=True)
             return

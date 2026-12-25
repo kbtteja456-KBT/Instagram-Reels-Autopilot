@@ -174,3 +174,13 @@ async def test_scheduler_blocks_duplicate_leetcode_number(tmp_path: Path):
     res = await scheduler.execute_daily_slot(slot_index=1, auto_publish=True, dry_run=False, problem_index_override=1)
     assert res["status"] == "SKIPPED_DUPLICATE_QUESTION"
     assert res["leetcode_number"] == 42
+
+
+def test_season2_topics_unique_with_h3_prompts():
+    from backend.app.dsa.season2_topics import get_all_season2_topics
+
+    topics = get_all_season2_topics()
+    assert len(topics) == 20
+    assert len({t.title for t in topics}) == 20
+    assert len({t.topic_index for t in topics}) == 20
+    assert all(len(t.h3_prompts) == 5 and len(t.shot_table) == 5 for t in topics)

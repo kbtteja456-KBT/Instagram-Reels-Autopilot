@@ -277,6 +277,25 @@ async def get_dm_logs(user: Dict[str, Any] = Depends(get_optional_current_user))
     return DSACommentDMService().list_recent_logs(limit=50)
 
 
+@router.get("/season2/topics")
+async def list_season2_topics(user: Dict[str, Any] = Depends(get_optional_current_user)) -> List[Dict[str, Any]]:
+    """Season 2 (Day 31+): How Computers, Apps & Operating Systems Work (MiniMax-H3 Shot Table + Prompts)."""
+    from backend.app.dsa.season2_topics import get_all_season2_topics
+
+    return [
+        {
+            "topic_index": t.topic_index,
+            "slot_day": t.slot_day,
+            "slot_number": t.slot_number,
+            "category": t.category,
+            "title": t.title,
+            "flow_nodes": t.flow_nodes,
+            "h3_clips_count": len(t.h3_prompts),
+        }
+        for t in get_all_season2_topics()
+    ]
+
+
 _cron_inflight_slots: set = set()
 
 
