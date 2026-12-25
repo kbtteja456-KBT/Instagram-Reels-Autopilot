@@ -88,7 +88,7 @@ class GeminiTTSProvider(BaseProvider):
         if not self.is_configured:
             raise RuntimeError("GEMINI_API_KEY is not configured. Set GEMINI_API_KEY in .env from Google AI Studio.")
 
-        client = genai.Client(api_key=self.api_key)
+        client = genai.Client(api_key=self.api_key, http_options={"api_version": "v1beta"})
         prompt = f"{style_prompt}\n\n{text.strip()}"
 
         config = types.GenerateContentConfig(

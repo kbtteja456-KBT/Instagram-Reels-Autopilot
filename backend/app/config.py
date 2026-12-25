@@ -66,7 +66,7 @@ class Settings(BaseSettings):
     openrouter_model: str = "nvidia/nemotron-3.5-lightning:free"
     gemini_api_key: Optional[str] = None
     gemini_api_keys: str = ""  # Comma-separated pool of Google AI Studio keys rotated automatically on quota limit
-    gemini_tts_model: str = "gemini-2.5-pro-preview-tts"
+    gemini_tts_model: str = "gemini-2.5-flash-preview-tts"
     gemini_tts_voice: str = "Charon"
     voice_api_keys: str = ""  # Optional third-party TTS provider keys (e.g. vsk_...) stored safely
     tts_provider: str = "auto"  # "auto" (Gemini 2.5 Pro if GEMINI_API_KEY set, else Edge-TTS), "gemini", "edge_tts"
