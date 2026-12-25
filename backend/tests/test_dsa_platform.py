@@ -134,10 +134,14 @@ async def test_comment_to_pdf_dm_automation_and_deduplication(tmp_path: Path):
     assert sent["status"] == "DRY_RUN_SENT"
     assert "/api/dsa/pdf/latest" in sent["message"]
 
-    # Simulate already SENT deduplication
+    # Simulate already SENT / REPLIED_IN_COMMENTS deduplication
     await svc._record_log({"comment_id": "c_sent_99", "status": "SENT"})
     dup = await svc.process_comment_event(comment_id="c_sent_99", text="send pdf please", dry_run=True)
     assert dup["status"] == "SKIPPED_DUPLICATE"
+
+    await svc._record_log({"comment_id": "c_rep_88", "status": "REPLIED_IN_COMMENTS"})
+    dup2 = await svc.process_comment_event(comment_id="c_rep_88", text="PDF", dry_run=True)
+    assert dup2["status"] == "SKIPPED_DUPLICATE"
 
 
 def test_cron_tick_supports_get_and_post_for_keepalive():

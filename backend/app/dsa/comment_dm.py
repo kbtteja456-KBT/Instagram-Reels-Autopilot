@@ -42,10 +42,14 @@ class DSACommentDMService:
     async def _is_processed(self, comment_id: str) -> bool:
         data = self._read_logs()
         if comment_id in data.get("processed", {}):
-            return data["processed"][comment_id].get("status") == "SENT"
+            if data["processed"][comment_id].get("status") in ("SENT", "REPLIED_IN_COMMENTS"):
+                return True
         db = AsyncMongoDB.get_db()
         if db is not None:
-            doc = await db.dsa_dm_logs.find_one({"comment_id": comment_id, "status": "SENT"})
+            doc = await db.dsa_dm_logs.find_one({
+                "comment_id": comment_id,
+                "status": {"$in": ["SENT", "REPLIED_IN_COMMENTS"]},
+            })
             if doc:
                 return True
         return False
@@ -86,14 +90,62 @@ class DSACommentDMService:
         ])
         return "\n".join(parts)
 
-    async def send_private_reply_dm(
+    async def send_comment_reply_fallback(
         self,
         comment_id: str,
         problem_index: Optional[int] = None,
         commenter_username: str = "",
         dry_run: bool = False,
     ) -> Dict[str, Any]:
-        """Send an Instagram Private Reply DM to a commenter using Meta Graph API."""
+        """Official Meta fallback using instagram_manage_comments when instagram_manage_messages isn't enabled."""
+        base_url = settings.clean_public_media_base_url
+        pdf_url = f"{base_url}/api/dsa/pdf/{problem_index}" if problem_index else f"{base_url}/api/dsa/pdf/latest"
+        master_url = f"{base_url}/api/dsa/pdf/latest"
+        prefix = f"@{commenter_username} " if commenter_username else ""
+        reply_text = (
+            f"{prefix}Here is your Top-Company Python DSA PDF (Questions + Optimal Code + LeetCode Links):\n"
+            f"All Questions Handbook: {master_url}\n"
+            f"This Problem PDF: {pdf_url}"
+        )
+
+        token = settings.effective_instagram_token
+        api_ver = settings.instagram_api_version
+        if dry_run or token.startswith("mock_"):
+            return {"status": "DRY_RUN_COMMENT_REPLIED", "comment_id": comment_id, "reply_text": reply_text}
+
+        url = f"https://graph.facebook.com/{api_ver}/{comment_id}/replies"
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.post(url, params={"message": reply_text, "access_token": token})
+            data = resp.json()
+
+        if resp.status_code == 200 and "id" in data:
+            logger.info(f"[DSACommentDM] Replied publicly to comment {comment_id} with PDF link (reply_id={data['id']})")
+            return {
+                "status": "REPLIED_IN_COMMENTS",
+                "comment_id": comment_id,
+                "reply_id": data["id"],
+                "username": commenter_username,
+                "problem_index": problem_index,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
+        err = data.get("error", {})
+        return {
+            "status": "FAILED",
+            "comment_id": comment_id,
+            "meta_error_code": err.get("code"),
+            "error": err.get("message", resp.text[:250]),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+
+    async def send_private_reply_dm(
+        self,
+        comment_id: str,
+        problem_index: Optional[int] = None,
+        commenter_username: str = "",
+        dry_run: bool = False,
+        fallback_to_comment_reply: bool = True,
+    ) -> Dict[str, Any]:
+        """Send Instagram Private Reply DM first; falls back to official Comment Reply if DM permission absent."""
         if await self._is_processed(comment_id):
             return {"status": "SKIPPED_DUPLICATE", "comment_id": comment_id}
 
@@ -145,7 +197,19 @@ class DSACommentDMService:
         err = data.get("error", {})
         code = err.get("code")
         msg = err.get("message", resp.text[:250])
-        status_tag = "PENDING_DM_PERMISSION" if code in (3, 10, 190, 200) or "permission" in msg.lower() else "FAILED"
+        is_perm_err = code in (3, 10, 190, 200) or "permission" in msg.lower()
+        if is_perm_err and fallback_to_comment_reply:
+            logger.info(f"[DSACommentDM] DM permission absent on comment {comment_id}; using comment-reply fallback...")
+            reply_res = await self.send_comment_reply_fallback(
+                comment_id=comment_id,
+                problem_index=problem_index,
+                commenter_username=commenter_username,
+                dry_run=dry_run,
+            )
+            await self._record_log(reply_res)
+            return reply_res
+
+        status_tag = "PENDING_DM_PERMISSION" if is_perm_err else "FAILED"
         entry = {
             "comment_id": comment_id,
             "username": commenter_username,
