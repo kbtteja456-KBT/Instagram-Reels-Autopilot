@@ -157,3 +157,20 @@ def test_cron_tick_supports_get_and_post_for_keepalive():
     assert res_get.json()["status"] == "TICK_OK"
     assert res_post.status_code == 200
     assert res_post.json()["status"] == "TICK_OK"
+
+
+def test_zero_duplicate_questions_across_all_60_problems():
+    from backend.app.dsa.validator import verify_no_duplicate_questions
+    res = verify_no_duplicate_questions()
+    assert res["passed"] is True
+    assert res["total_unique_problems"] == 60
+
+
+@pytest.mark.asyncio
+async def test_scheduler_blocks_duplicate_leetcode_number(tmp_path: Path):
+    store = DSAStore(base_dir=tmp_path)
+    await store.upsert_state(1, {"publish_status": "PUBLISHED", "instagram_url": "https://www.instagram.com/reel/test/"})
+    scheduler = DSADailyScheduler(store=store)
+    res = await scheduler.execute_daily_slot(slot_index=1, auto_publish=True, dry_run=False, problem_index_override=1)
+    assert res["status"] == "SKIPPED_DUPLICATE_QUESTION"
+    assert res["leetcode_number"] == 42

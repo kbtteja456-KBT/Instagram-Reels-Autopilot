@@ -41,6 +41,38 @@ def _run_python_check(python_code: str, call_expr: str) -> str:
     return str(val)
 
 
+def verify_no_duplicate_questions() -> Dict[str, Any]:
+    """Verify 100% uniqueness of problem_index, leetcode_number, title, and leetcode_url."""
+    from backend.app.dsa.curriculum import get_all_dsa_problems
+
+    probs = get_all_dsa_problems()
+    seen_idx = set()
+    seen_lc = set()
+    seen_title = set()
+    seen_url = set()
+    errors: List[str] = []
+
+    for p in probs:
+        if p.problem_index in seen_idx:
+            errors.append(f"Duplicate problem_index #{p.problem_index}")
+        seen_idx.add(p.problem_index)
+        if p.leetcode_number in seen_lc:
+            errors.append(f"Duplicate LeetCode #{p.leetcode_number} ({p.title})")
+        seen_lc.add(p.leetcode_number)
+        t_norm = p.title.strip().lower()
+        if t_norm in seen_title:
+            errors.append(f"Duplicate problem title '{p.title}'")
+        seen_title.add(t_norm)
+        if p.leetcode_url:
+            if p.leetcode_url in seen_url:
+                errors.append(f"Duplicate LeetCode URL '{p.leetcode_url}'")
+            seen_url.add(p.leetcode_url)
+
+    if errors:
+        raise ValueError("Duplicate DSA question(s) detected: " + "; ".join(errors))
+    return {"passed": True, "total_unique_problems": len(probs)}
+
+
 def verify_pre_render(pkg: DSAProblemPackage, passes: int = 3) -> Dict[str, Any]:
     """Run strict pre-render verification `passes` times (default: 3x).
 
@@ -53,6 +85,9 @@ def verify_pre_render(pkg: DSAProblemPackage, passes: int = 3) -> Dict[str, Any]
     pass_results: List[Dict[str, Any]] = []
     for p_idx in range(1, max(1, passes) + 1):
         errors: List[str] = []
+
+        # 0. Strict 100% Zero-Duplicate Question check
+        verify_no_duplicate_questions()
 
         # 1. Zero 'FAANG' policy
         text_corpus = " ".join([
@@ -109,12 +144,18 @@ def verify_pre_render(pkg: DSAProblemPackage, passes: int = 3) -> Dict[str, Any]
                 errors.append(f"Beat #{b.beat_number} has empty narration.")
             if b.visual_mode not in SUPPORTED_VISUAL_MODES:
                 errors.append(f"Beat #{b.beat_number} uses unsupported visual_mode '{b.visual_mode}'.")
+            if pkg.visual_mode and b.visual_mode != pkg.visual_mode:
+                errors.append(
+                    f"Beat #{b.beat_number} visual_mode '{b.visual_mode}' mismatches question visual_mode '{pkg.visual_mode}'."
+                )
             if not b.array_values:
                 errors.append(f"Beat #{b.beat_number} missing array_values for Canvas animation.")
             if b.show_code_card:
                 has_code_beat = True
                 if not b.code_lines:
                     errors.append(f"Beat #{b.beat_number} sets show_code_card=True but code_lines is empty.")
+                elif b.code_lines[0].strip() != pkg.python_code.splitlines()[0].strip():
+                    errors.append(f"Beat #{b.beat_number} code_lines header does not match python_code.")
         if not has_code_beat:
             errors.append("Problem package has no code explanation beat.")
 
@@ -178,7 +219,7 @@ def _extract_frame_hashes(mp4_path: Path, duration: float, out_dir: Path) -> Lis
 async def verify_post_render(
     pkg: DSAProblemPackage,
     render_res: Dict[str, Any],
-    passes: int = 2,
+    passes: int = 3,
     base_dir: Path = Path("dsa_series"),
 ) -> Dict[str, Any]:
     """Run strict post-render verification `passes` times (default: 2x).
@@ -217,7 +258,12 @@ async def verify_post_render(
         if mean_db <= -45.0:
             errors.append(f"Audio stream silent or missing (mean_volume={mean_db} dB).")
 
-        # Subtitle check
+        # Single-speaker voice check (ensures one person's voice throughout the video)
+        tts_sources = render_res.get("tts_sources") or []
+        if len(tts_sources) > 1:
+            errors.append(f"Multiple voice sources detected ({tts_sources}); expected single consistent speaker.")
+
+        # Subtitle check + full duration coverage
         if not ass_path.exists():
             errors.append(f"Subtitle file missing: {ass_path}")
             sub_lines: List[str] = []
@@ -228,12 +274,29 @@ async def verify_post_render(
             sub_lines = [ln for ln in ass_txt.splitlines() if ln.startswith("Dialogue:")]
             if len(sub_lines) < 12:
                 errors.append(f"Too few karaoke subtitle lines ({len(sub_lines)}).")
+            else:
+                # Parse end time of final dialogue line to verify subtitles match full audio length
+                parts = sub_lines[-1].split(",", 3)
+                if len(parts) >= 3:
+                    hh, mm, ss = parts[2].strip().split(":")
+                    last_sub_end = int(hh) * 3600 + int(mm) * 60 + float(ss)
+                    if dur > 0 and last_sub_end < dur - 2.5:
+                        errors.append(f"Subtitles end early ({last_sub_end:.2f}s vs video {dur:.2f}s).")
 
-        # Beat timing count check
+        # Beat timing count + exact audio-to-video sync check
         if timings_path.exists():
             trows = json.loads(timings_path.read_text(encoding="utf-8"))
             if len(trows) != len(pkg.beats):
                 errors.append(f"Beat timing count ({len(trows)}) != curriculum beats ({len(pkg.beats)}).")
+            else:
+                for i, tr in enumerate(trows):
+                    if float(tr["t1"]) <= float(tr["t0"]):
+                        errors.append(f"Beat #{tr['beat_number']} invalid timing range {tr['t0']}..{tr['t1']}.")
+                    if i > 0 and abs(float(tr["t0"]) - float(trows[i - 1]["t1"])) > 0.05:
+                        errors.append(f"Gap/overlap detected between beat {i} and {i + 1}.")
+                last_t1 = float(trows[-1]["t1"])
+                if dur > 0 and abs(last_t1 - dur) > 1.2:
+                    errors.append(f"Audio-to-video duration drift too large (timings={last_t1:.2f}s vs mp4={dur:.2f}s).")
         else:
             errors.append(f"Beat timing file missing: {timings_path}")
 

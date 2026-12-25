@@ -23,16 +23,22 @@ class DSADailyScheduler:
         self.store = store or DSAStore()
 
     async def pick_next_problem_index(self, slot_index: int) -> Optional[int]:
-        """Select the next unpublished DSA problem matching slot priority cleanly."""
+        """Select the next unpublished DSA problem with zero duplicate LeetCode numbers."""
         states = await self.store.list_states()
+        published_lc = {s.leetcode_number for s in states if s.publish_status == "PUBLISHED"}
         # First prefer matching slot parity (slot 1 = morning, slot 2 = evening), then any remaining
         preferred = [
             s for s in states
-            if s.publish_status != "PUBLISHED" and s.slot_number == slot_index
+            if s.publish_status != "PUBLISHED"
+            and s.slot_number == slot_index
+            and s.leetcode_number not in published_lc
         ]
         if preferred:
             return preferred[0].problem_index
-        remaining = [s for s in states if s.publish_status != "PUBLISHED"]
+        remaining = [
+            s for s in states
+            if s.publish_status != "PUBLISHED" and s.leetcode_number not in published_lc
+        ]
         return remaining[0].problem_index if remaining else None
 
     async def execute_daily_slot(
@@ -50,8 +56,18 @@ class DSADailyScheduler:
 
         pkg = get_dsa_problem(idx)
         st = await self.store.get_state(idx)
-        if st.publish_status == "PUBLISHED" and not dry_run:
-            return {"status": "ALREADY_PUBLISHED", "problem_index": idx, "instagram_url": st.instagram_url}
+        all_states = await self.store.list_states()
+        already_pub_same_lc = any(
+            s.publish_status == "PUBLISHED" and s.leetcode_number == pkg.leetcode_number
+            for s in all_states
+        )
+        if (st.publish_status == "PUBLISHED" or already_pub_same_lc) and not dry_run:
+            return {
+                "status": "SKIPPED_DUPLICATE_QUESTION",
+                "problem_index": idx,
+                "leetcode_number": pkg.leetcode_number,
+                "instagram_url": st.instagram_url,
+            }
 
         logger.info(f"[DSAScheduler] Slot {slot_index}: Starting Problem #{idx} ({pkg.title})")
         try:
@@ -61,7 +77,7 @@ class DSADailyScheduler:
                 reuse_cached_audio=True,
                 strict_voice_pool=True,
                 verify_passes_pre=3,
-                verify_passes_post=2,
+                verify_passes_post=3,
             )
             await self.store.upsert_state(
                 idx,
