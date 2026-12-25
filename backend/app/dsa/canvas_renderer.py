@@ -714,7 +714,161 @@ window.renderAtTime = (t) => {
         drawGoldCoin(pSell.x, pSell.y - 68, 'SELL', 1, false);
       }
     }
-  } else if (mode === 'kadane_subarray' || mode === 'dp_robber' || mode === 'monotonic_stack') {
+  } else if (mode === 'kadane_subarray') {
+    // Full-animation 70% visual / 30% voice Kadane walkthrough (works dynamically for any array)
+    const kSteps = [];
+    let kCurr = vals[0], kBest = vals[0], kS = 0, kBS = 0, kBE = 0;
+    kSteps.push({ i: 0, x: vals[0], prev: 0, curr: kCurr, best: kBest, reset: true, s: 0, e: 0, bs: 0, be: 0 });
+    for (let i = 1; i < vals.length; i++) {
+      const prev = kCurr;
+      const reset = vals[i] > kCurr + vals[i];
+      if (reset) { kCurr = vals[i]; kS = i; } else { kCurr = kCurr + vals[i]; }
+      if (kCurr > kBest) { kBest = kCurr; kBS = kS; kBE = i; }
+      kSteps.push({ i, x: vals[i], prev, curr: kCurr, best: kBest, reset, s: kS, e: i, bs: kBS, be: kBE });
+    }
+    const lastStep = kSteps[kSteps.length - 1];
+    const stepF = clamp(p * kSteps.length, 0, kSteps.length - 0.001);
+    const sIdx = b.beat_type === 'step_build' ? Math.floor(stepF) : (b.beat_type === 'code_drop' ? kSteps.length - 1 : -1);
+    const curStep = sIdx >= 0 ? kSteps[sIdx] : lastStep;
+
+    const kGap = Math.min(138, Math.floor(880 / vals.length));
+    const kBw = Math.max(76, kGap - 12);
+    const kBh = b.show_code_card ? 92 : 118;
+    const kRowY = b.show_code_card ? 995 : (b.beat_type === 'step_build' ? 790 : 750);
+    const kStartX = W / 2 - ((vals.length - 1) * kGap) / 2;
+
+    const drawKBox = (cx, cy, val, st, sc = 1, badge = null, alpha = 1) => {
+      ctx.save(); ctx.globalAlpha = alpha; ctx.translate(cx, cy); ctx.scale(sc, sc);
+      let bg = '#0f2922', br = 'rgba(110,231,183,0.4)', fg = '#ecfdf5', gl = 'rgba(0,0,0,0)';
+      if (st === 'neg') { bg = '#3a1219'; br = '#fb7185'; fg = '#ffe4e6'; gl = 'rgba(244,63,94,0.35)'; }
+      else if (st === 'active') { bg = '#134e3a'; br = '#34d399'; fg = '#ffffff'; gl = 'rgba(52,211,153,0.55)'; }
+      else if (st === 'gold') { bg = '#42330a'; br = '#facc15'; fg = '#fef9c3'; gl = 'rgba(250,204,21,0.58)'; }
+      else if (st === 'dim') { bg = '#0a1815'; br = 'rgba(255,255,255,0.12)'; fg = '#64748b'; }
+      ctx.shadowColor = gl; ctx.shadowBlur = (st === 'active' || st === 'gold') ? 24 : 10;
+      roundRect(-kBw / 2, -kBh / 2, kBw, kBh, 16);
+      ctx.fillStyle = bg; ctx.fill(); ctx.lineWidth = (st === 'gold' || st === 'active') ? 4 : 2.5; ctx.strokeStyle = br; ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = fg; ctx.font = `900 ${Math.round(kBw * 0.4)}px "Consolas", monospace`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(val > 0 ? `+${val}` : `${val}`, 0, 2);
+      if (badge) {
+        drawPill(0, -kBh / 2 - 26, badge, br, br, 'rgba(7,20,16,0.95)', '800 17px "Segoe UI", Arial', 12, 26);
+      }
+      ctx.restore();
+    };
+
+    const drawKBracket = (i1, i2, y, label, col = '#facc15') => {
+      const x1 = kStartX + i1 * kGap - kBw / 2;
+      const x2 = kStartX + i2 * kGap + kBw / 2;
+      ctx.save(); ctx.strokeStyle = col; ctx.lineWidth = 5; ctx.lineCap = 'round';
+      ctx.shadowColor = col; ctx.shadowBlur = 14;
+      ctx.beginPath(); ctx.moveTo(x1, y - 14); ctx.lineTo(x1, y + 6); ctx.lineTo(x2, y + 6); ctx.lineTo(x2, y - 14); ctx.stroke();
+      ctx.shadowBlur = 0;
+      if (label) drawPill((x1 + x2) / 2, y + 48, label, col, col, 'rgba(7,24,18,0.95)', '900 24px "Segoe UI", Arial', 24, 44);
+      ctx.restore();
+    };
+
+    // Animated HUD cards for step_build
+    if (b.beat_type === 'step_build') {
+      roundRect(80, 410, 430, 165, 24);
+      ctx.fillStyle = curStep.curr < 0 ? 'rgba(69,10,20,0.92)' : 'rgba(7,35,28,0.92)'; ctx.fill();
+      ctx.lineWidth = 3.5; ctx.strokeStyle = curStep.curr < 0 ? '#fb7185' : '#34d399'; ctx.stroke();
+      ctx.fillStyle = '#94a3b8'; ctx.font = '800 20px "Segoe UI", Arial'; ctx.textAlign = 'center';
+      ctx.fillText('RUNNING SUM (curr)', 295, 456);
+      ctx.fillStyle = curStep.curr < 0 ? '#fda4af' : '#6ee7b7'; ctx.font = '900 60px "Consolas", monospace';
+      ctx.fillText(curStep.curr > 0 ? `+${curStep.curr}` : `${curStep.curr}`, 295, 526);
+
+      roundRect(570, 410, 430, 165, 24);
+      ctx.fillStyle = 'rgba(54,40,8,0.92)'; ctx.fill();
+      ctx.lineWidth = 4; ctx.strokeStyle = '#facc15'; ctx.stroke();
+      ctx.fillStyle = '#fde68a'; ctx.font = '800 20px "Segoe UI", Arial'; ctx.textAlign = 'center';
+      ctx.fillText('BEST ANSWER (best)', 785, 456);
+      ctx.fillStyle = '#facc15'; ctx.font = '900 60px "Consolas", monospace';
+      ctx.fillText(curStep.best > 0 ? `+${curStep.best}` : `${curStep.best}`, 785, 526);
+
+      // Sliding pointer arrow
+      const ptrX = kStartX + curStep.i * kGap;
+      ctx.save(); ctx.translate(ptrX, kRowY - 108 + Math.sin(t * 7) * 6);
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath(); ctx.moveTo(0, 24); ctx.lineTo(-20, -10); ctx.lineTo(20, -10); ctx.closePath(); ctx.fill();
+      ctx.font = '900 22px "Consolas", monospace'; ctx.textAlign = 'center';
+      ctx.fillText(`x=${curStep.x}`, 0, -28); ctx.restore();
+
+      vals.forEach((v, i) => {
+        let st = 'dim';
+        if (sIdx === kSteps.length - 1 && i >= lastStep.bs && i <= lastStep.be) st = 'gold';
+        else if (i === curStep.i) st = curStep.reset ? 'gold' : (curStep.curr < 0 ? 'neg' : 'active');
+        else if (i >= curStep.s && i <= curStep.e && i < curStep.i) st = 'active';
+        drawKBox(kStartX + i * kGap, kRowY, v, st, i === curStep.i ? 1.14 : (st === 'gold' ? 1.07 : 0.96), i === curStep.i && curStep.reset ? 'RESET' : null);
+      });
+      drawKBracket(curStep.bs, curStep.be, kRowY + 92, `BEST SUM = ${curStep.best}`, '#facc15');
+
+      roundRect(78, 1010, W - 156, 175, 24);
+      ctx.fillStyle = 'rgba(7,25,21,0.94)'; ctx.fill();
+      ctx.lineWidth = 3; ctx.strokeStyle = curStep.reset ? '#facc15' : '#34d399'; ctx.stroke();
+      ctx.fillStyle = '#d1fae5'; ctx.font = '800 26px "Segoe UI", Arial'; ctx.textAlign = 'center';
+      ctx.fillText(curStep.reset ? `FRESH START at index ${curStep.i}!` : `EXTEND running sum at index ${curStep.i}`, W / 2, 1068);
+      ctx.fillStyle = curStep.reset ? '#facc15' : '#6ee7b7'; ctx.font = '900 34px "Consolas", monospace';
+      ctx.fillText(`max(${curStep.x}, ${curStep.prev} + ${curStep.x}) = ${curStep.curr}`, W / 2, 1134);
+    } else if (b.beat_type === 'wrong_guess') {
+      vals.forEach((v, i) => {
+        const shake = v < 0 ? Math.sin(t * 28 + i) * 5 : 0;
+        drawKBox(kStartX + i * kGap + shake, 660, v, v < 0 ? 'neg' : 'dim', v < 0 ? 1.06 : 0.94, v < 0 ? 'DOWN!' : null);
+      });
+      const totalAll = vals.reduce((a, c) => a + c, 0);
+      const maxAbsT = Math.max(7, Math.abs(lastStep.best), Math.abs(totalAll));
+      const drawTank = (tx, ty, tw, th, tv, tLabel, col1, col2) => {
+        roundRect(tx, ty, tw, th, 24);
+        ctx.fillStyle = 'rgba(7,25,21,0.92)'; ctx.fill();
+        ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(52,211,153,0.4)'; ctx.stroke();
+        const zy = ty + th * 0.72;
+        ctx.strokeStyle = 'rgba(255,255,255,0.28)'; ctx.setLineDash([8, 8]);
+        ctx.beginPath(); ctx.moveTo(tx + 20, zy); ctx.lineTo(tx + tw - 20, zy); ctx.stroke(); ctx.setLineDash([]);
+        const fh = clamp(Math.abs(tv) / maxAbsT) * (th * 0.42);
+        const fy = tv >= 0 ? zy - fh : zy;
+        const gr = ctx.createLinearGradient(0, fy, 0, fy + fh); gr.addColorStop(0, col1); gr.addColorStop(1, col2);
+        roundRect(tx + 54, fy, tw - 108, Math.max(10, fh), 12); ctx.fillStyle = gr; ctx.fill();
+        ctx.fillStyle = col1; ctx.font = '900 54px "Consolas", monospace'; ctx.textAlign = 'center';
+        ctx.fillText(tv > 0 ? `+${tv}` : `${tv}`, tx + tw / 2, ty + 66);
+        ctx.fillStyle = '#d1fae5'; ctx.font = '800 22px "Segoe UI", Arial';
+        ctx.fillText(tLabel, tx + tw / 2, ty + th + 34);
+      };
+      drawTank(105, 860, 400, 340, totalAll, `ADD ALL = ${totalAll} (WRONG)`, '#fb7185', '#9f1239');
+      drawTank(575, 860, 400, 340, lastStep.best, `REAL BEST = ${lastStep.best} (RIGHT)`, '#facc15', '#f59e0b');
+    } else if (b.beat_type === 'code_drop') {
+      vals.forEach((v, i) => {
+        const isWin = i >= lastStep.bs && i <= lastStep.be;
+        drawKBox(kStartX + i * kGap, kRowY, v, isWin ? 'gold' : 'dim', isWin ? 1.06 : 0.94);
+      });
+      drawPill(W / 2, 1135, `OUTPUT: ${lastStep.best}`, '#34d399', '#6ee7b7', 'rgba(6,40,32,0.95)', '900 32px "Consolas", monospace', 36, 56);
+    } else if (b.beat_type === 'hook') {
+      const scanWin = [[0, Math.min(2, vals.length - 1)], [1, Math.min(3, vals.length - 1)], [lastStep.bs, lastStep.be]];
+      const sw = scanWin[Math.min(scanWin.length - 1, Math.floor(p * scanWin.length))];
+      const swSum = vals.slice(sw[0], sw[1] + 1).reduce((a, c) => a + c, 0);
+      vals.forEach((v, i) => {
+        const pop = easeOutBack(clamp((p - i * 0.04) / 0.25));
+        const inW = i >= sw[0] && i <= sw[1];
+        const st = (sw[0] === lastStep.bs && sw[1] === lastStep.be && inW) ? 'gold' : (inW ? 'active' : (v < 0 ? 'neg' : 'normal'));
+        drawKBox(kStartX + i * kGap, kRowY + Math.sin(t * 3 + i * 0.6) * (inW ? 8 : 3), v, st, pop * (inW ? 1.08 : 0.96), String(i), pop);
+      });
+      drawKBracket(sw[0], sw[1], kRowY + 95, `SUM = ${swSum > 0 ? '+' + swSum : swSum}`, sw[0] === lastStep.bs ? '#facc15' : '#34d399');
+    } else if (b.beat_type === 'intuition') {
+      const resetP = clamp((p - 0.36) / 0.3);
+      const tVal = p < 0.36 ? Math.round(lerp(1, -2, p / 0.36)) : Math.round(lerp(0, Math.max(4, vals[lastStep.bs] || 4), clamp((p - 0.45) / 0.3)));
+      drawKBox(245, 580, vals[1] ?? 1, 'dim', 1.15, null, 0.45 + 0.55 * (1 - resetP));
+      drawKBox(405, 580, vals[2] ?? -3, 'neg', 1.15, 'SUM < 0', 0.35 + 0.65 * (1 - resetP));
+      drawKBox(755, 580, vals[lastStep.bs] ?? 4, p > 0.42 ? 'gold' : 'active', 1.32, p > 0.42 ? 'FRESH START!' : 'NEXT');
+      drawPill(W / 2, 840, tVal < 0 ? `BAD SUM = ${tVal}  →  RESET!` : `FRESH SUM = +${tVal}`, tVal < 0 ? '#fb7185' : '#facc15', tVal < 0 ? '#fb7185' : '#facc15', 'rgba(7,25,21,0.94)', '900 34px "Consolas", monospace', 38, 66);
+      drawPill(W / 2, 995, 'curr = max(x, curr + x)', '#34d399', '#6ee7b7', 'rgba(7,25,21,0.94)', '900 32px "Consolas", monospace', 36, 62);
+    } else {
+      // Challenge beat
+      vals.forEach((v, i) => {
+        const pop = easeOutBack(clamp((p - i * 0.06) / 0.24));
+        drawKBox(kStartX + i * kGap, kRowY + Math.sin(t * 3 + i) * 7, v, v > 0 ? 'active' : 'neg', pop, i === 0 ? 'TRY!' : null);
+      });
+      drawPill(W / 2, 980, 'MAX SUBARRAY SUM = ?', '#facc15', '#facc15', 'rgba(66,51,10,0.92)', '900 36px "Consolas", monospace', 42, 70);
+    }
+  } else if (mode === 'dp_robber' || mode === 'monotonic_stack') {
     const baseZ = mode === 'kadane_subarray' ? stageYBot - maxBarPx * 0.38 : stageYBot;
     const maxAbs = Math.max(1, ...vals.map(Math.abs));
     const unitPx = (maxBarPx * (mode === 'kadane_subarray' ? 0.56 : 0.85)) / maxAbs;

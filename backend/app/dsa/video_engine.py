@@ -577,9 +577,9 @@ def _find_beat_split_points(
         acc += w / w_sum
         expected.append(acc * total_dur)
 
-    # Detect real silence pauses inside the single-speaker audio
+    # Detect real silence pauses inside the single-speaker audio (track pause duration!)
     proc = subprocess.run(
-        [ffmpeg_bin, "-i", str(wav_path), "-af", "silencedetect=noise=-32dB:d=0.30", "-f", "null", "-"],
+        [ffmpeg_bin, "-i", str(wav_path), "-af", "silencedetect=noise=-30dB:d=0.22", "-f", "null", "-"],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -588,22 +588,27 @@ def _find_beat_split_points(
     )
     starts = [float(x) for x in re.findall(r"silence_start:\s*([0-9.]+)", proc.stderr or "")]
     ends = [float(x) for x in re.findall(r"silence_end:\s*([0-9.]+)", proc.stderr or "")]
-    mids: List[float] = []
+    pauses: List[Tuple[float, float]] = []
     for i, s_t in enumerate(starts):
         e_t = ends[i] if i < len(ends) else total_dur
-        if s_t > 1.2 and e_t < total_dur - 1.2 and (e_t - s_t) >= 0.28:
-            mids.append((s_t + e_t) / 2.0)
+        p_dur = e_t - s_t
+        if s_t > 1.2 and e_t < total_dur - 1.2 and p_dur >= 0.22:
+            pauses.append(((s_t + e_t) / 2.0, p_dur))
 
-    # Snap each expected boundary greedily to the closest unused natural pause
+    # Tight proximity window + prefer longer inter-beat pauses so scenes stay 100% locked to voice
+    max_drift = max(2.2, min(3.4, total_dur * 0.048))
     splits: List[float] = [0.0]
-    min_gap = 2.5
+    min_gap = 3.0
     prev = 0.0
     for idx, exp_t in enumerate(expected):
         rem = len(expected) - idx - 1
         max_allowed = total_dur - (rem + 1) * min_gap
-        cands = [m for m in mids if prev + min_gap <= m <= max_allowed and abs(m - exp_t) <= 6.5]
+        cands = [
+            (m, d) for (m, d) in pauses
+            if prev + min_gap <= m <= max_allowed and abs(m - exp_t) <= max_drift
+        ]
         if cands:
-            chosen = min(cands, key=lambda m: abs(m - exp_t))
+            chosen = min(cands, key=lambda md: abs(md[0] - exp_t) - 2.2 * min(md[1], 1.0))[0]
         else:
             chosen = max(prev + min_gap, min(max_allowed, exp_t))
         splits.append(round(chosen, 3))

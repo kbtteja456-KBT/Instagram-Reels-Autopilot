@@ -7,7 +7,11 @@ from typing import Any, Dict, Optional
 from backend.app.agents.instagram import InstagramAgent
 from backend.app.config import settings
 from backend.app.core.logging import logger
-from backend.app.dsa.alerts import VoicePoolExhaustedError
+from backend.app.dsa.alerts import (
+    VoicePoolExhaustedError,
+    send_failure_retry_alert,
+    send_publish_success_alert,
+)
 from backend.app.dsa.curriculum import get_dsa_problem
 from backend.app.dsa.pdf_generator import generate_master_dsa_pdf, generate_single_problem_pdf
 from backend.app.dsa.storage import DSAStore
@@ -70,61 +74,77 @@ class DSADailyScheduler:
             }
 
         logger.info(f"[DSAScheduler] Slot {slot_index}: Starting Problem #{idx} ({pkg.title})")
-        try:
-            res = await render_dsa_reel(
-                problem_index=idx,
-                base_dir=self.store.root,
-                reuse_cached_audio=True,
-                strict_voice_pool=True,
-                verify_passes_pre=3,
-                verify_passes_post=3,
-            )
-            await self.store.upsert_state(
-                idx,
-                {
-                    "video_status": "GENERATED",
-                    "video_path": res["video_path"],
-                    "subtitle_path": res["subtitle_path"],
-                    "preview_keyframe_path": res["anchor_keyframe_path"],
-                    "h3_prompts_path": res["h3_prompts_path"],
-                    "duration_seconds": float(res["duration_seconds"]),
-                    "tts_source": ", ".join(res["tts_sources"]),
-                    "pre_verified": True,
-                    "post_verified": True,
-                    "verification_report": res.get("verification_report"),
-                    "approved_for_publish": bool(auto_publish),
-                    "publish_status": "APPROVED" if auto_publish else "DRAFT",
-                    "last_error": None,
-                },
-            )
-        except VoicePoolExhaustedError as exc:
-            await self.store.upsert_state(
-                idx,
-                {
-                    "video_status": "FAILED",
-                    "publish_status": "FAILED",
-                    "last_error": f"VOICE_POOL_EXHAUSTED: {exc}",
-                },
-            )
-            logger.error(f"[DSAScheduler] Halted Slot {slot_index} (Problem #{idx}) — Voice pool exhausted: {exc}")
-            return {
-                "status": "ABORTED_VOICE_EXHAUSTED",
-                "problem_index": idx,
-                "error": str(exc),
-                "email_alert_triggered": True,
-            }
-        except Exception as exc:
-            await self.store.upsert_state(
-                idx,
-                {
-                    "video_status": "FAILED",
-                    "pre_verified": False,
-                    "post_verified": False,
-                    "last_error": str(exc),
-                },
-            )
-            logger.error(f"[DSAScheduler] Verification/Render failed for Problem #{idx}: {exc}")
-            return {"status": "FAILED_VERIFICATION", "problem_index": idx, "error": str(exc)}
+        max_attempts = 2
+        res: Optional[Dict[str, Any]] = None
+        last_exc: Optional[Exception] = None
+        for attempt in range(1, max_attempts + 1):
+            try:
+                res = await render_dsa_reel(
+                    problem_index=idx,
+                    base_dir=self.store.root,
+                    reuse_cached_audio=(attempt == 1),
+                    strict_voice_pool=True,
+                    verify_passes_pre=3,
+                    verify_passes_post=3,
+                )
+                await self.store.upsert_state(
+                    idx,
+                    {
+                        "video_status": "GENERATED",
+                        "video_path": res["video_path"],
+                        "subtitle_path": res["subtitle_path"],
+                        "preview_keyframe_path": res["anchor_keyframe_path"],
+                        "h3_prompts_path": res["h3_prompts_path"],
+                        "duration_seconds": float(res["duration_seconds"]),
+                        "tts_source": ", ".join(res["tts_sources"]),
+                        "pre_verified": True,
+                        "post_verified": True,
+                        "verification_report": res.get("verification_report"),
+                        "approved_for_publish": bool(auto_publish),
+                        "publish_status": "APPROVED" if auto_publish else "DRAFT",
+                        "last_error": None,
+                    },
+                )
+                last_exc = None
+                break
+            except VoicePoolExhaustedError as exc:
+                await self.store.upsert_state(
+                    idx,
+                    {
+                        "video_status": "FAILED",
+                        "publish_status": "FAILED",
+                        "last_error": f"VOICE_POOL_EXHAUSTED: {exc}",
+                    },
+                )
+                logger.error(f"[DSAScheduler] Halted Slot {slot_index} (Problem #{idx}) — Voice pool exhausted: {exc}")
+                return {
+                    "status": "ABORTED_VOICE_EXHAUSTED",
+                    "problem_index": idx,
+                    "error": str(exc),
+                    "email_alert_triggered": True,
+                }
+            except Exception as exc:
+                last_exc = exc
+                logger.error(f"[DSAScheduler] Attempt {attempt}/{max_attempts} failed for Problem #{idx}: {exc}")
+                await asyncio.to_thread(
+                    send_failure_retry_alert,
+                    idx,
+                    pkg.title,
+                    str(exc)[:300],
+                    attempt,
+                    max_attempts,
+                )
+                await self.store.upsert_state(
+                    idx,
+                    {
+                        "video_status": "FAILED",
+                        "pre_verified": False,
+                        "post_verified": False,
+                        "last_error": f"Attempt {attempt}/{max_attempts}: {exc}",
+                    },
+                )
+        if res is None or last_exc is not None:
+            return {"status": "FAILED_VERIFICATION", "problem_index": idx, "error": str(last_exc)}
 
         if not auto_publish:
             return {"status": "GENERATED_AWAITING_APPROVAL", "problem_index": idx, "video_path": res["video_path"]}
@@ -165,4 +185,16 @@ class DSADailyScheduler:
             },
         )
         logger.info(f"[DSAScheduler] Slot {slot_index}: Published Problem #{idx} -> {updated.instagram_url}")
+        qc_score = float(
+            (((res.get("verification_report") or {}).get("post") or {}).get("latest") or {}).get("qc_score", 100.0)
+        )
+        await asyncio.to_thread(
+            send_publish_success_alert,
+            idx,
+            pkg.title,
+            updated.instagram_url or "",
+            float(res.get("duration_seconds", 0.0)),
+            qc_score,
+            ", ".join(res.get("tts_sources", [])),
+        )
         return {"status": "PUBLISHED", "problem_index": idx, "state": updated.model_dump()}
