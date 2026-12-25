@@ -514,6 +514,9 @@ window.renderAtTime = (t) => {
   if (b.show_code_card && b.code_lines.length) {
     const slideY = 305 - (1 - codeEase) * 140;
     drawCodeEditor(72, slideY, W - 144, 535, b.code_filename, b.code_lines, b.active_code_lines, p, `${SPEC.time_complexity} Time  •  ${SPEC.space_complexity} Space`, codeEase, b.expected_output || SPEC.expected_output || '');
+    if (p > 0.35) {
+      drawPill(W/2, 1345, "SAVE THIS REEL FOR INTERVIEW REVISION", '#34d399', '#6ee7b7', 'rgba(6, 40, 32, 0.92)', '800 23px "Segoe UI", Arial', 26, 46);
+    }
   }
 
   const mode = b.visual_mode || 'water_bars';

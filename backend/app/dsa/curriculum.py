@@ -985,15 +985,17 @@ def get_all_dsa_problems() -> List[DSAProblemPackage]:
     for raw in [*RAW_DSA_PROBLEMS, *EXTRA_DSA_PROBLEMS]:
         beats = [DSABeatSpec(**b) for b in raw["beats"]] if "beats" in raw else _beats_from_problem(raw)
         comps = raw["companies"]
-        comp_tags = " ".join(f"#{c}" for c in comps)
+        comp_tags = " ".join(f"#{c}" for c in comps[:2])
         slug = raw.get("leetcode_slug") or _LC_SLUG_BY_NUMBER.get(raw["leetcode_number"], "")
         lc_url = f"https://leetcode.com/problems/{slug}/" if slug else f"https://leetcode.com/problemset/?search={raw['leetcode_number']}"
         caption = (
-            f"DSA #{raw['problem_index']:02d} (LeetCode #{raw['leetcode_number']}) — {raw['title']} ({raw['difficulty']})\n\n"
+            f"Stop scrolling! {comps[0]} & {comps[1] if len(comps) > 1 else 'Amazon'} lo adige #{raw['problem_index']:02d} Python DSA question idhi — Save cheskondi!\n\n"
+            f"DSA #{raw['problem_index']:02d} (LeetCode #{raw['leetcode_number']}) — {raw['title']} ({raw['difficulty']})\n"
             f"Pattern: {raw['pattern']} | Time: {raw['time_complexity']} | Space: {raw['space_complexity']}\n"
-            f"Challenge: {raw['challenge_question']}\n\n"
+            f"Challenge (Comment answer!): {raw['challenge_question']}\n\n"
+            f"Share this with your coding friend preparing for placements!\n\n"
             f"{CLOSING_CAPTION_TELUGU}\n\n"
-            f"#Python #DSA #CodingInterview {comp_tags} #LeetCode #TopTech #TeluguTech"
+            f"#Python #DSA #CodingInterview #LeetCode {comp_tags} #TeluguTech #PlacementPrep"
         )
         shots = build_dsa_shot_table(raw["title"], comps, beats)
         h3 = build_dsa_h3_prompts(raw["title"], raw["leetcode_number"], comps, beats)
