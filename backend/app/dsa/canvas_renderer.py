@@ -684,35 +684,74 @@ window.renderAtTime = (t) => {
       drawPill(xR, stageYBot - vals[rIdx]*unitPx - 68, `R=${rIdx}`, '#f59e0b', '#f59e0b');
     }
   } else if (mode === 'stock_chart') {
-    const chartLeft = 135, chartRight = 945, chartTop = stageYBot - maxBarPx + 30, chartBot = stageYBot - 45;
+    // 70% Visual / 30% Voice animated Stock Buy/Sell chart with live Min & Profit HUD
+    const chartLeft = 120, chartRight = 960, chartTop = stageYBot - maxBarPx + 70, chartBot = stageYBot - 75;
     const minV = Math.min(...vals), maxV = Math.max(...vals);
     const pts = vals.map((v, i) => ({
       x: chartLeft + (i / Math.max(1, vals.length - 1)) * (chartRight - chartLeft),
       y: chartBot - ((v - minV) / Math.max(1, maxV - minV)) * (chartBot - chartTop),
       v,
     }));
-    const visCount = b.beat_type === 'hook' ? Math.max(2, Math.floor(easeOutCubic(p) * pts.length)) : pts.length;
+    let liveMin = vals[0], liveMinI = 0, liveBest = 0, liveBuyI = 0, liveSellI = 0;
+    const scanIdx = b.beat_type === 'step_build'
+      ? Math.min(pts.length - 1, Math.floor(clamp(p) * pts.length))
+      : pts.length - 1;
+    for (let i = 0; i <= scanIdx; i++) {
+      if (vals[i] < liveMin) { liveMin = vals[i]; liveMinI = i; }
+      if (vals[i] - liveMin > liveBest) { liveBest = vals[i] - liveMin; liveBuyI = liveMinI; liveSellI = i; }
+    }
+    const visCount = b.beat_type === 'hook' ? Math.max(2, Math.floor(easeOutCubic(p) * pts.length)) : (b.beat_type === 'step_build' ? scanIdx + 1 : pts.length);
+
+    // Subtle horizontal gridlines
     ctx.save();
+    ctx.strokeStyle = 'rgba(148,163,184,0.16)'; ctx.lineWidth = 1.5;
+    for (let g = 0; g <= 3; g++) {
+      const gy = chartTop + (g / 3) * (chartBot - chartTop);
+      ctx.beginPath(); ctx.moveTo(chartLeft, gy); ctx.lineTo(chartRight, gy); ctx.stroke();
+    }
+    // Area fill under curve
+    const areaG = ctx.createLinearGradient(0, chartTop, 0, chartBot);
+    areaG.addColorStop(0, 'rgba(34, 211, 238, 0.28)'); areaG.addColorStop(1, 'rgba(34, 211, 238, 0.0)');
+    ctx.beginPath();
+    pts.slice(0, visCount).forEach((pt, idx) => idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y));
+    const lastVis = pts[visCount - 1];
+    ctx.lineTo(lastVis.x, chartBot); ctx.lineTo(pts[0].x, chartBot); ctx.closePath();
+    ctx.fillStyle = areaG; ctx.fill();
+
+    // Glowing line
     ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 6; ctx.shadowColor = '#22d3ee'; ctx.shadowBlur = 16;
     ctx.beginPath();
     pts.slice(0, visCount).forEach((pt, idx) => idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y));
     ctx.stroke();
     ctx.restore();
+
+    // Profit vertical arrow between Buy and Sell
+    if (liveBest > 0 && liveSellI < visCount && (b.beat_type === 'step_build' || b.beat_type === 'code_drop' || b.beat_type === 'intuition')) {
+      const pB = pts[liveBuyI], pS = pts[liveSellI];
+      ctx.save(); ctx.strokeStyle = '#facc15'; ctx.lineWidth = 4; ctx.setLineDash([8, 6]);
+      ctx.beginPath(); ctx.moveTo(pB.x, pB.y); ctx.lineTo(pS.x, pB.y); ctx.lineTo(pS.x, pS.y); ctx.stroke();
+      ctx.setLineDash([]); ctx.restore();
+      drawPill((pB.x + pS.x) / 2, pB.y + 34, `+$${liveBest} PROFIT`, '#facc15', '#facc15', 'rgba(7,24,18,0.94)', '900 22px "Consolas", monospace', 18, 38);
+    }
+
     pts.slice(0, visCount).forEach((pt, idx) => {
-      const isBuy = idx === (b.active_indices[0] ?? -1), isSell = idx === (b.active_indices[1] ?? -1);
+      const isBuy = idx === liveBuyI, isSell = idx === liveSellI && liveBest > 0;
+      const isCur = b.beat_type === 'step_build' && idx === scanIdx;
+      const rad = isCur ? 19 : (isBuy || isSell ? 16 : 11);
       ctx.fillStyle = isBuy ? '#34d399' : (isSell ? '#facc15' : '#0b1838');
       ctx.strokeStyle = isBuy ? '#34d399' : (isSell ? '#facc15' : '#38bdf8');
       ctx.lineWidth = 4;
-      ctx.beginPath(); ctx.arc(pt.x, pt.y, isBuy || isSell ? 16 : 11, 0, Math.PI*2); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#f8fafc'; ctx.font = '800 24px Arial'; ctx.textAlign = 'center';
+      ctx.beginPath(); ctx.arc(pt.x, pt.y, rad, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#f8fafc'; ctx.font = '800 24px "Consolas", monospace'; ctx.textAlign = 'center';
       ctx.fillText(String(pt.v), pt.x, pt.y - 26);
+      ctx.fillStyle = '#94a3b8'; ctx.font = '700 17px Arial';
+      ctx.fillText(`D${idx + 1}`, pt.x, chartBot + 30);
     });
-    if (b.beat_type === 'step_build' && b.active_indices.length >= 2) {
-      const pBuy = pts[b.active_indices[0]], pSell = pts[b.active_indices[1]];
-      if (pBuy && pSell) {
-        drawGoldCoin(pBuy.x, pBuy.y + 42, 'BUY', 1, false);
-        drawGoldCoin(pSell.x, pSell.y - 68, 'SELL', 1, false);
-      }
+
+    // Live HUD cards above chart (skip when code card occupies top)
+    if (!b.show_code_card) {
+      drawPill(295, 420, `MIN BUY: ${liveMin}`, '#34d399', '#34d399', 'rgba(6,40,32,0.94)', '900 28px "Consolas", monospace', 28, 54);
+      drawPill(785, 420, `MAX PROFIT: ${liveBest}`, '#facc15', '#facc15', 'rgba(54,40,8,0.94)', '900 28px "Consolas", monospace', 28, 54);
     }
   } else if (mode === 'kadane_subarray') {
     // Full-animation 70% visual / 30% voice Kadane walkthrough (works dynamically for any array)
@@ -869,115 +908,182 @@ window.renderAtTime = (t) => {
       drawPill(W / 2, 980, 'MAX SUBARRAY SUM = ?', '#facc15', '#facc15', 'rgba(66,51,10,0.92)', '900 36px "Consolas", monospace', 42, 70);
     }
   } else if (mode === 'dp_robber' || mode === 'monotonic_stack') {
-    const baseZ = mode === 'kadane_subarray' ? stageYBot - maxBarPx * 0.38 : stageYBot;
     const maxAbs = Math.max(1, ...vals.map(Math.abs));
-    const unitPx = (maxBarPx * (mode === 'kadane_subarray' ? 0.56 : 0.85)) / maxAbs;
+    const unitPx = (maxBarPx * 0.78) / maxAbs;
     const stepW = Math.floor(840 / vals.length);
-    const barW = Math.max(36, Math.floor(stepW * 0.72));
+    const barW = Math.max(40, Math.floor(stepW * 0.74));
     const xStart = Math.floor((W - vals.length * stepW) / 2);
-    if (mode === 'kadane_subarray') {
-      ctx.strokeStyle = 'rgba(148,163,184,0.6)'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(xStart - 20, baseZ); ctx.lineTo(xStart + vals.length * stepW + 10, baseZ); ctx.stroke();
-    }
+    const curIdx = b.beat_type === 'step_build' ? Math.min(vals.length - 1, Math.floor(clamp(p) * vals.length)) : -1;
     vals.forEach((v, i) => {
       const bx = xStart + i * stepW;
       const isAct = activeSet.has(i);
-      const bh = Math.max(14, Math.abs(v) * unitPx);
-      const yTop = v >= 0 ? baseZ - bh : baseZ;
-      const fillC = isAct ? '#34d399' : (v < 0 ? '#ef4444' : '#38bdf8');
-      roundRect(bx, yTop, barW, bh, 12);
-      ctx.fillStyle = fillC; ctx.globalAlpha = isAct ? 0.92 : 0.62; ctx.fill(); ctx.globalAlpha = 1;
-      ctx.strokeStyle = isAct ? '#fef08a' : '#bae6fd'; ctx.lineWidth = isAct ? 3 : 1.5; ctx.stroke();
-      ctx.fillStyle = '#ffffff'; ctx.font = '800 24px Arial'; ctx.textAlign = 'center';
-      ctx.fillText(String(v), bx + barW / 2, v >= 0 ? yTop - 16 : baseZ + bh + 28);
+      const isCur = i === curIdx;
+      const grow = (b.beat_type === 'hook') ? easeOutBack(clamp((p - i * 0.06) / 0.35)) : 1;
+      const bh = Math.max(18, Math.abs(v) * unitPx * grow);
+      const yTop = stageYBot - bh;
+      const fillC = isCur ? '#facc15' : (isAct ? '#34d399' : '#1e3a8a');
+      roundRect(bx, yTop, barW, bh, 14);
+      ctx.fillStyle = fillC; ctx.globalAlpha = (isAct || isCur) ? 0.96 : 0.65; ctx.fill(); ctx.globalAlpha = 1;
+      ctx.strokeStyle = (isAct || isCur) ? '#fef08a' : '#60a5fa'; ctx.lineWidth = (isAct || isCur) ? 4 : 2; ctx.stroke();
+      ctx.fillStyle = '#ffffff'; ctx.font = '900 26px "Consolas", monospace'; ctx.textAlign = 'center';
+      ctx.fillText(String(v), bx + barW / 2, yTop - 16);
+      if (isAct && !b.show_code_card) {
+        drawPill(bx + barW / 2, stageYBot + 36, mode === 'dp_robber' ? 'PICK' : 'TOP', '#34d399', '#34d399', 'rgba(6,40,32,0.92)', '800 17px Arial', 12, 28);
+      }
+      if (isCur && !b.show_code_card) {
+        ctx.save(); ctx.translate(bx + barW / 2, yTop - 52 + Math.sin(t * 7) * 5);
+        ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.moveTo(0, 18); ctx.lineTo(-15, -6); ctx.lineTo(15, -6); ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
     });
+    if (!b.show_code_card) {
+      const outTxt = b.expected_output || SPEC.expected_output || '';
+      drawPill(W / 2, 420, mode === 'dp_robber' ? `BEST TOTAL = ${outTxt}` : `ANSWER = ${outTxt}`, '#facc15', '#facc15', 'rgba(54,40,8,0.94)', '900 28px "Consolas", monospace', 30, 54);
+    }
   } else if (mode === 'intervals_gantt') {
     const pairs = [];
     for (let i = 0; i < vals.length; i += 2) pairs.push([vals[i], vals[i + 1] ?? vals[i] + 2]);
-    const mergedPairs = (SPEC.problem_index === 8 && (b.beat_type === 'step_build' || b.beat_type === 'code_drop')) ? [[1, 6], [8, 10], [15, 18]] : pairs;
+    const showMerged = (b.beat_type === 'step_build' && p > 0.45) || b.beat_type === 'code_drop';
+    const mergedPairs = (SPEC.problem_index === 8 && showMerged) ? [[1, 6], [8, 10], [15, 18]] : pairs;
     const minT = 0, maxT = Math.max(6, ...vals);
-    const leftX = 130, rightX = 950;
-    const rowH = 54, topY = stageYBot - maxBarPx * 0.72;
-    ctx.strokeStyle = '#64748b'; ctx.lineWidth = 2;
+    const leftX = 125, rightX = 955;
+    const rowH = 58, topY = stageYBot - maxBarPx * 0.72;
+    ctx.strokeStyle = '#64748b'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.moveTo(leftX, stageYBot - 40); ctx.lineTo(rightX, stageYBot - 40); ctx.stroke();
+    // Moving timeline scanner bar
+    if (b.beat_type === 'step_build') {
+      const scanX = leftX + clamp(p) * (rightX - leftX);
+      ctx.save(); ctx.strokeStyle = '#facc15'; ctx.lineWidth = 3; ctx.setLineDash([8, 6]);
+      ctx.beginPath(); ctx.moveTo(scanX, topY - 24); ctx.lineTo(scanX, stageYBot - 40); ctx.stroke();
+      ctx.setLineDash([]); ctx.restore();
+    }
     mergedPairs.forEach(([s, e], idx) => {
       const x1 = leftX + ((s - minT) / maxT) * (rightX - leftX);
       const x2 = leftX + ((e - minT) / maxT) * (rightX - leftX);
-      const ry = topY + idx * 78;
-      const isAct = activeSet.has(idx);
-      roundRect(x1, ry, Math.max(48, x2 - x1), rowH, 16);
-      ctx.fillStyle = isAct ? 'rgba(52, 211, 153, 0.85)' : 'rgba(56, 189, 248, 0.75)';
+      const ry = topY + idx * 82;
+      const bw = Math.max(64, x2 - x1);
+      const isAct = activeSet.has(idx) || showMerged;
+      roundRect(x1, ry, bw, rowH, 16);
+      ctx.fillStyle = isAct ? 'rgba(52, 211, 153, 0.90)' : 'rgba(56, 189, 248, 0.78)';
       ctx.fill();
-      ctx.strokeStyle = isAct ? '#facc15' : '#bae6fd'; ctx.lineWidth = 3; ctx.stroke();
-      ctx.fillStyle = '#040b1e'; ctx.font = '800 22px Arial'; ctx.textAlign = 'center';
-      ctx.fillText(`[${s}, ${e}]`, (x1 + Math.max(x1 + 48, x2)) / 2, ry + 34);
+      ctx.strokeStyle = isAct ? '#facc15' : '#bae6fd'; ctx.lineWidth = 3.5; ctx.stroke();
+      ctx.fillStyle = '#040b1e'; ctx.font = '900 23px "Consolas", monospace'; ctx.textAlign = 'center';
+      ctx.fillText(`[${s}, ${e}]`, x1 + bw / 2, ry + 36);
     });
+    if (!b.show_code_card) {
+      drawPill(W / 2, 420, showMerged ? 'OVERLAPS MERGED!' : 'CHECK FOR OVERLAPS', showMerged ? '#34d399' : '#facc15', showMerged ? '#34d399' : '#facc15', 'rgba(7,25,21,0.94)', '900 26px "Segoe UI", Arial', 28, 52);
+    }
   } else if (mode === 'grid_islands') {
     const dim = vals.length >= 16 ? 4 : 2;
-    const cell = dim === 4 ? 105 : 155;
+    const cell = dim === 4 ? 108 : 158;
     const gap = 14;
     const totalW = dim * cell + (dim - 1) * gap;
-    const gx = (W - totalW) / 2, gy = stageYBot - totalW - 70;
+    const gx = (W - totalW) / 2, gy = stageYBot - totalW - 65;
+    const waveN = b.beat_type === 'step_build' ? Math.floor(clamp(p) * dim * dim * 1.15) : dim * dim;
+    let landSeen = 0;
     for (let r = 0; r < dim; r++) {
       for (let c = 0; c < dim; c++) {
         const idx = r * dim + c;
         const isLand = vals[idx] === 1;
-        const isAct = activeSet.has(idx);
+        const visited = idx <= waveN;
+        if (isLand && visited) landSeen++;
+        const isAct = activeSet.has(idx) && visited;
         const cx = gx + c * (cell + gap), cy = gy + r * (cell + gap);
-        roundRect(cx, cy, cell, cell, 18);
-        ctx.fillStyle = isLand ? (isAct ? '#10b981' : '#34d399') : 'rgba(15, 45, 118, 0.8)';
+        const pulse = isAct ? 1 + Math.sin(t * 6 + idx) * 0.04 : 1;
+        ctx.save(); ctx.translate(cx + cell / 2, cy + cell / 2); ctx.scale(pulse, pulse);
+        roundRect(-cell / 2, -cell / 2, cell, cell, 18);
+        ctx.fillStyle = isLand ? (visited ? '#10b981' : '#065f46') : 'rgba(15, 45, 118, 0.78)';
         ctx.fill();
-        ctx.strokeStyle = isLand ? '#fef08a' : '#38bdf8'; ctx.lineWidth = isLand ? 3.5 : 1.5; ctx.stroke();
-        ctx.fillStyle = isLand ? '#022c22' : '#93c5fd'; ctx.font = '800 32px Arial'; ctx.textAlign = 'center';
-        ctx.fillText(isLand ? '1' : '0', cx + cell/2, cy + cell/2 + 11);
+        ctx.strokeStyle = isAct ? '#facc15' : (isLand ? '#6ee7b7' : '#38bdf8');
+        ctx.lineWidth = isAct ? 4.5 : (isLand ? 3 : 1.5); ctx.stroke();
+        ctx.fillStyle = isLand ? '#022c22' : '#93c5fd'; ctx.font = '900 32px "Consolas", monospace'; ctx.textAlign = 'center';
+        ctx.fillText(isLand ? '1' : '0', 0, 11);
+        ctx.restore();
       }
     }
+    if (!b.show_code_card) {
+      const targetOut = b.expected_output || SPEC.expected_output || '';
+      drawPill(295, 420, `LAND CELLS: ${landSeen}`, '#34d399', '#34d399', 'rgba(6,40,32,0.94)', '900 26px "Consolas", monospace', 26, 50);
+      drawPill(785, 420, `ISLANDS: ${targetOut}`, '#facc15', '#facc15', 'rgba(54,40,8,0.94)', '900 26px "Consolas", monospace', 26, 50);
+    }
   } else if (mode === 'min_heap') {
-    const disp = vals.slice(0, 6);
-    const stepW = Math.floor(820 / disp.length);
-    const xStart = (W - disp.length * stepW) / 2;
+    const disp = vals.slice(0, 7);
+    const coords = [
+      [W/2, stageYBot - 430],
+      [W/2 - 200, stageYBot - 295], [W/2 + 200, stageYBot - 295],
+      [W/2 - 300, stageYBot - 160], [W/2 - 100, stageYBot - 160],
+      [W/2 + 100, stageYBot - 160], [W/2 + 300, stageYBot - 160],
+    ];
+    // Tree edges
+    ctx.save(); ctx.strokeStyle = 'rgba(110,231,183,0.45)'; ctx.lineWidth = 4;
+    for (let i = 1; i < disp.length; i++) {
+      const par = Math.floor((i - 1) / 2);
+      ctx.beginPath(); ctx.moveTo(coords[par][0], coords[par][1]); ctx.lineTo(coords[i][0], coords[i][1]); ctx.stroke();
+    }
+    ctx.restore();
     disp.forEach((v, i) => {
-      const cx = xStart + i * stepW + stepW / 2;
-      const cy = stageYBot - 280;
-      const isAct = activeSet.has(i);
-      roundRect(cx - 38, cy - 38, 76, 76, 20);
-      ctx.fillStyle = isAct ? '#34d399' : 'rgba(30, 86, 192, 0.82)'; ctx.fill();
-      ctx.strokeStyle = isAct ? '#facc15' : '#38bdf8'; ctx.lineWidth = 3; ctx.stroke();
-      ctx.fillStyle = isAct ? '#022c22' : '#ffffff'; ctx.font = '800 30px Arial'; ctx.textAlign = 'center';
-      ctx.fillText(String(v), cx, cy + 10);
+      const [cx, cy] = coords[i];
+      const isRoot = i === 0;
+      const isAct = activeSet.has(i) || isRoot;
+      const sc = isRoot ? 1 + Math.sin(t * 4.5) * 0.06 : 1;
+      ctx.save(); ctx.translate(cx, cy); ctx.scale(sc, sc);
+      ctx.beginPath(); ctx.arc(0, 0, isRoot ? 46 : 38, 0, Math.PI * 2);
+      ctx.fillStyle = isRoot ? '#facc15' : (isAct ? '#34d399' : '#1e3a8a'); ctx.fill();
+      ctx.strokeStyle = isRoot ? '#fef08a' : '#6ee7b7'; ctx.lineWidth = 4; ctx.stroke();
+      ctx.fillStyle = isRoot || isAct ? '#022c22' : '#ffffff';
+      ctx.font = '900 30px "Consolas", monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(v), 0, 2);
+      ctx.restore();
     });
     const heapOut = b.expected_output || SPEC.expected_output || '';
-    drawPill(W/2, stageYBot - 150, heapOut ? `OUTPUT = ${heapOut}` : 'MIN-HEAP', '#facc15', '#facc15');
+    if (!b.show_code_card) {
+      drawPill(W / 2, 420, heapOut ? `ROOT MIN / OUTPUT = ${heapOut}` : 'MIN-HEAP TREE', '#facc15', '#facc15', 'rgba(54,40,8,0.94)', '900 28px "Consolas", monospace', 30, 54);
+    }
   } else {
-    // Clean Glowing Tile Strip for stack_brackets, prefix_array, dp_coins, binary_search, sliding_window_chars
+    // 70/30 Animated Tile Strip for stack_brackets, prefix_array, dp_coins, binary_search, sliding_window_chars
     const n = vals.length;
-    const stepW = Math.min(110, Math.floor(860 / Math.max(1, n)));
-    const boxW = Math.max(54, Math.floor(stepW * 0.84));
+    const stepW = Math.min(116, Math.floor(880 / Math.max(1, n)));
+    const boxW = Math.max(58, Math.floor(stepW * 0.85));
     const xStart = Math.floor((W - n * stepW) / 2 + (stepW - boxW) / 2);
-    const tileY = stageYBot - 250;
+    const tileY = stageYBot - 255;
+    const curI = b.beat_type === 'step_build' ? Math.min(n - 1, Math.floor(clamp(p) * n)) : -1;
     for (let i = 0; i < n; i++) {
       const bx = xStart + i * stepW;
-      const revealDone = (b.beat_type !== 'step_build') || (p * n * 1.1 >= i);
+      const pop = (b.beat_type === 'hook') ? easeOutBack(clamp((p - i * 0.05) / 0.3)) : 1;
+      const revealDone = (b.beat_type !== 'step_build') || (i <= curI);
       const isAct = activeSet.has(i) && revealDone;
-      roundRect(bx, tileY, boxW, boxW + 12, 16);
-      ctx.fillStyle = isAct ? 'rgba(52, 211, 153, 0.88)' : 'rgba(20, 56, 130, 0.88)';
+      const isCur = i === curI;
+      ctx.save(); ctx.translate(bx + boxW / 2, tileY + boxW / 2); ctx.scale(pop * (isCur ? 1.12 : 1), pop * (isCur ? 1.12 : 1));
+      roundRect(-boxW / 2, -boxW / 2, boxW, boxW + 12, 16);
+      ctx.fillStyle = isCur ? '#facc15' : (isAct ? 'rgba(52, 211, 153, 0.92)' : 'rgba(20, 56, 130, 0.86)');
       ctx.fill();
-      ctx.strokeStyle = isAct ? '#facc15' : '#38bdf8'; ctx.lineWidth = isAct ? 4 : 2; ctx.stroke();
+      ctx.strokeStyle = isCur ? '#fef08a' : (isAct ? '#facc15' : '#38bdf8');
+      ctx.lineWidth = (isAct || isCur) ? 4 : 2; ctx.stroke();
       const lbl = (vlabels[i] !== undefined) ? String(vlabels[i]) : String(vals[i]);
-      ctx.fillStyle = isAct ? '#042f2e' : '#ffffff';
-      ctx.font = `800 ${lbl.length > 2 ? 22 : 30}px "Segoe UI", Arial`;
+      ctx.fillStyle = (isAct || isCur) ? '#042f2e' : '#ffffff';
+      ctx.font = `900 ${lbl.length > 2 ? 22 : 30}px "Consolas", monospace`;
       ctx.textAlign = 'center';
-      ctx.fillText(lbl, bx + boxW / 2, tileY + boxW / 2 + 12);
-      ctx.fillStyle = '#94a3b8'; ctx.font = '700 18px Arial';
-      ctx.fillText(String(i), bx + boxW / 2, tileY + boxW + 38);
+      ctx.fillText(lbl, 0, 10);
+      ctx.restore();
+      if (isCur && !b.show_code_card) {
+        ctx.save(); ctx.translate(bx + boxW / 2, tileY - 26 + Math.sin(t * 7) * 5);
+        ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.moveTo(0, 18); ctx.lineTo(-14, -6); ctx.lineTo(14, -6); ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
+      ctx.fillStyle = '#94a3b8'; ctx.font = '700 18px "Consolas", monospace'; ctx.textAlign = 'center';
+      ctx.fillText(String(i), bx + boxW / 2, tileY + boxW + 40);
     }
     if (b.beat_type === 'step_build' && b.coin_badges) {
       for (const [kStr, lbl] of Object.entries(b.coin_badges)) {
         const k = parseInt(kStr, 10);
-        if (k >= 0 && k < n) {
-          drawGoldCoin(xStart + k * stepW + boxW / 2, tileY - 54, lbl, 1, false);
+        if (k >= 0 && k < n && k <= curI) {
+          drawGoldCoin(xStart + k * stepW + boxW / 2, tileY - 72, lbl, 1, false);
         }
       }
+    }
+    if (!b.show_code_card && (b.expected_output || SPEC.expected_output)) {
+      const eo = b.expected_output || SPEC.expected_output;
+      drawPill(W / 2, 420, `TARGET OUTPUT = ${eo}`, '#facc15', '#facc15', 'rgba(54,40,8,0.94)', '900 26px "Consolas", monospace', 28, 50);
     }
   }
 
