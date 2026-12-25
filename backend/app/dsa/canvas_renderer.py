@@ -345,15 +345,17 @@ function drawCodeEditor(x, y, w, h, filename, lines, activeLines, prog, compText
   ctx.textAlign = 'left'; ctx.textBaseline = 'top';
   ctx.font = '600 22px Consolas, monospace';
   const totalLines = lines.length;
-  const typedExact = prog * totalLines * 1.12;
+  const typedExact = clamp(prog / 0.62) * totalLines;
   const fullLines = Math.floor(typedExact);
+  const hlPool = (activeLines && activeLines.length) ? activeLines : lines.map((_, idx) => idx + 1);
+  const activeStepIdx = hlPool[Math.min(hlPool.length - 1, Math.floor(clamp((prog - 0.15) / 0.78) * hlPool.length))];
   let ly = y + 62;
 
   for (let i = 0; i < totalLines; i++) {
     if (i > fullLines) break;
-    const isActive = activeLines.includes(i + 1) && i === Math.min(fullLines, totalLines - 1);
-    if (isActive) {
-      ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+    const isHighlighted = (prog < 0.62) ? (i === Math.min(fullLines, totalLines - 1)) : ((i + 1) === activeStepIdx);
+    if (isHighlighted) {
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.18)';
       ctx.fillRect(x + 12, ly - 4, w - 24, 32);
     }
     const lineStr = lines[i];
@@ -628,25 +630,41 @@ window.renderAtTime = (t) => {
     const dx = 16, dy = 10;
     const xStart = Math.floor((W - nBars * stepW) / 2 - dx / 2);
 
-    const lIdx = (b.beat_type === 'step_build' && p > 0.35) ? 1 : (b.active_indices[0] ?? 0);
-    const rIdx = b.active_indices[1] ?? (nBars - 1);
-    const waterH = Math.min(vals[lIdx] || 1, vals[rIdx] || 1) * unitPx;
+    let lIdx = b.active_indices[0] ?? 0;
+    let rIdx = b.active_indices[1] ?? (nBars - 1);
+    if (b.beat_type === 'intuition') {
+      lIdx = 0; rIdx = nBars - 1;
+    } else if (b.beat_type === 'step_build') {
+      lIdx = p < 0.35 ? 0 : (b.active_indices[0] ?? 1);
+      rIdx = b.active_indices[1] ?? (nBars - 1);
+    }
+    const wallH = Math.min(vals[lIdx] || 1, vals[rIdx] || 1);
+    const waterH = wallH * unitPx;
     const xL = xStart + lIdx * stepW + barW * 0.5;
     const xR = xStart + rIdx * stepW + barW * 0.5;
+    const curArea = wallH * Math.max(0, rIdx - lIdx);
 
-    if (b.beat_type !== 'hook' && b.beat_type !== 'challenge') {
-      const wg = ctx.createLinearGradient(0, stageYBot - waterH, 0, stageYBot);
-      wg.addColorStop(0, 'rgba(34, 211, 238, 0.55)');
+    if (b.beat_type === 'step_build') {
+      drawPill(W/2, 315, `WIDTH ${rIdx - lIdx} × HEIGHT ${wallH} = AREA ${curArea}`, '#facc15', '#facc15', 'rgba(10, 26, 62, 0.92)', '800 26px "Segoe UI", Arial', 28, 50);
+    }
+    if (b.beat_type !== 'hook' && b.beat_type !== 'wrong_guess' && b.beat_type !== 'challenge') {
+      const wFill = easeOutCubic(clamp(p / 0.4));
+      const drawWH = waterH * wFill;
+      const wg = ctx.createLinearGradient(0, stageYBot - drawWH, 0, stageYBot);
+      wg.addColorStop(0, 'rgba(34, 211, 238, 0.58)');
       wg.addColorStop(1, 'rgba(6, 182, 212, 0.25)');
       ctx.fillStyle = wg;
-      ctx.fillRect(xL, stageYBot - waterH, Math.max(20, xR - xL), waterH);
+      ctx.fillRect(xL, stageYBot - drawWH, Math.max(20, xR - xL), drawWH);
       ctx.strokeStyle = '#67e8f9'; ctx.lineWidth = 3;
-      ctx.strokeRect(xL, stageYBot - waterH, Math.max(20, xR - xL), waterH);
+      ctx.strokeRect(xL, stageYBot - drawWH, Math.max(20, xR - xL), drawWH);
     }
     for (let i = 0; i < nBars; i++) {
-      const rise = easeOutBack(clamp((p * dur - i * 0.04) / 0.5));
-      const isEnd = (i === lIdx || i === rIdx);
-      drawIsoBar(xStart + i * stepW, stageYBot, barW, vals[i] * unitPx * rise, dx, dy, {
+      const rise = (b.beat_type === 'hook' || b.beat_type === 'challenge')
+        ? easeOutBack(clamp((p * dur - i * 0.04) / 0.5))
+        : 1;
+      const isEnd = (i === lIdx || i === rIdx) && b.beat_type !== 'hook';
+      const bh = vals[i] * unitPx * rise;
+      drawIsoBar(xStart + i * stepW, stageYBot, barW, bh, dx, dy, {
         frontTop: isEnd ? '#f59e0b' : 'rgba(30, 86, 192, 0.78)',
         frontBot: isEnd ? '#b45309' : 'rgba(12, 34, 90, 0.9)',
         top: isEnd ? '#fde047' : 'rgba(96, 165, 250, 0.8)',
@@ -654,10 +672,13 @@ window.renderAtTime = (t) => {
         edge: isEnd ? '#fef08a' : '#93c5fd',
         glow: '#f59e0b',
       }, isEnd);
+      ctx.fillStyle = isEnd ? '#fde047' : '#cbd5e1';
+      ctx.font = '800 22px Arial'; ctx.textAlign = 'center';
+      ctx.fillText(String(vals[i]), xStart + i * stepW + barW / 2, stageYBot - bh - 16);
     }
-    if (b.beat_type === 'step_build') {
-      drawPill(xL, stageYBot - vals[lIdx]*unitPx - 65, `L=${lIdx}`, '#22d3ee', '#22d3ee');
-      drawPill(xR, stageYBot - vals[rIdx]*unitPx - 65, `R=${rIdx}`, '#f59e0b', '#f59e0b');
+    if (b.beat_type === 'step_build' || b.beat_type === 'intuition') {
+      drawPill(xL, stageYBot - vals[lIdx]*unitPx - 68, `L=${lIdx}`, '#22d3ee', '#22d3ee');
+      drawPill(xR, stageYBot - vals[rIdx]*unitPx - 68, `R=${rIdx}`, '#f59e0b', '#f59e0b');
     }
   } else if (mode === 'stock_chart') {
     const chartLeft = 135, chartRight = 945, chartTop = stageYBot - maxBarPx + 30, chartBot = stageYBot - 45;
@@ -716,7 +737,7 @@ window.renderAtTime = (t) => {
   } else if (mode === 'intervals_gantt') {
     const pairs = [];
     for (let i = 0; i < vals.length; i += 2) pairs.push([vals[i], vals[i + 1] ?? vals[i] + 2]);
-    const mergedPairs = (b.beat_type === 'step_build' || b.beat_type === 'code_drop') ? [[1, 6], [8, 10], [15, 18]] : pairs;
+    const mergedPairs = (SPEC.problem_index === 8 && (b.beat_type === 'step_build' || b.beat_type === 'code_drop')) ? [[1, 6], [8, 10], [15, 18]] : pairs;
     const minT = 0, maxT = Math.max(6, ...vals);
     const leftX = 130, rightX = 950;
     const rowH = 54, topY = stageYBot - maxBarPx * 0.72;
@@ -768,7 +789,8 @@ window.renderAtTime = (t) => {
       ctx.fillStyle = isAct ? '#022c22' : '#ffffff'; ctx.font = '800 30px Arial'; ctx.textAlign = 'center';
       ctx.fillText(String(v), cx, cy + 10);
     });
-    drawPill(W/2, stageYBot - 150, 'MIN-HEAP TOP = 5', '#facc15', '#facc15');
+    const heapOut = b.expected_output || SPEC.expected_output || '';
+    drawPill(W/2, stageYBot - 150, heapOut ? `OUTPUT = ${heapOut}` : 'MIN-HEAP', '#facc15', '#facc15');
   } else {
     // Clean Glowing Tile Strip for stack_brackets, prefix_array, dp_coins, binary_search, sliding_window_chars
     const n = vals.length;
@@ -778,7 +800,8 @@ window.renderAtTime = (t) => {
     const tileY = stageYBot - 250;
     for (let i = 0; i < n; i++) {
       const bx = xStart + i * stepW;
-      const isAct = activeSet.has(i);
+      const revealDone = (b.beat_type !== 'step_build') || (p * n * 1.1 >= i);
+      const isAct = activeSet.has(i) && revealDone;
       roundRect(bx, tileY, boxW, boxW + 12, 16);
       ctx.fillStyle = isAct ? 'rgba(52, 211, 153, 0.88)' : 'rgba(20, 56, 130, 0.88)';
       ctx.fill();

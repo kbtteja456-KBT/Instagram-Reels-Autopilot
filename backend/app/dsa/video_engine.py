@@ -510,7 +510,11 @@ async def _synthesize_voice(
     so video generation and Instagram posting abort safely.
     """
     clean = text.replace("&", " and ").strip()
-    style_prompt = "Speak naturally, warmly, and clearly in conversational Telugu-English (Tenglish) like a friendly South Indian coding mentor talking to friends — smooth Telugu pronunciation, clear English coding terms, confident medium-fast pace:"
+    style_prompt = (
+        "Speak slowly, warmly, clearly, and patiently in simple conversational Telugu-English "
+        "like a helpful friend teaching a 1st-year college beginner who has zero coding background — "
+        "pause briefly between sentences, never rush, pronounce every English and Telugu word clearly:"
+    )
     model_name = getattr(settings, "gemini_tts_model", "gemini-2.5-pro-preview-tts")
     voice_name = getattr(settings, "gemini_tts_voice", "Charon")
 
@@ -540,7 +544,7 @@ async def _synthesize_voice(
 
     for idx, v in enumerate(["en-IN-PrabhatNeural", "en-IN-PrabhatNeural", "en-US-AndrewNeural"]):
         try:
-            comm = edge_tts.Communicate(text=clean, voice=v, rate="+22%", pitch="+0Hz")
+            comm = edge_tts.Communicate(text=clean, voice=v, rate="+0%", pitch="+0Hz")
             await comm.save(str(out_mp3))
             dur = probe_audio_duration(str(out_mp3))
             if dur > 0.5:
@@ -633,7 +637,7 @@ async def render_dsa_reel(
                     problem_title=f"#{pkg.problem_index} {pkg.title}",
                 )
             tts_sources.append(tts_tag)
-            b_dur = round(max(3.6, sp_dur + 0.45), 2)
+            b_dur = round(max(4.5, sp_dur + 0.85), 2)
 
             pad_wav = work_dir / f"beat_{b.beat_number:02d}_pad.wav"
             subprocess.run(
