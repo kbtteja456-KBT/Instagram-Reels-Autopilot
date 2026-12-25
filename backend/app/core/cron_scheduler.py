@@ -106,9 +106,12 @@ async def get_slots_published_today(now: datetime, tz: zoneinfo.ZoneInfo) -> int
                     {"posted_at": {"$regex": f"^{today_str}"}}
                 ]
             })
-            d_count = await db.dsa_series.count_documents({
+            d_count = await db.dsa_problems.count_documents({
                 "publish_status": "PUBLISHED",
-                "published_at": {"$regex": f"^{today_str}"},
+                "$or": [
+                    {"published_at": {"$gte": start_of_day_utc.isoformat()}},
+                    {"published_at": {"$regex": f"^{today_str}"}},
+                ],
             })
             count = max(r_count, q_count, d_count)
     except Exception as e:
