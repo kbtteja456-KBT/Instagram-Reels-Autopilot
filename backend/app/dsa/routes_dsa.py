@@ -295,8 +295,9 @@ async def cloud_cron_tick() -> Dict[str, Any]:
     today_str = now.strftime("%Y-%m-%d")
     pub_today = await get_slots_published_today(now, tz)
 
-    # Background comment DM poll (non-blocking for instant 200 OK to cron-job.org)
-    asyncio.create_task(DSACommentDMService().poll_and_reply_pdf_comments(dry_run=False))
+    # Background comment DM poll only when enabled (avoids Meta #10 errors when DM scope is absent)
+    if getattr(settings, "enable_comment_dm_polling", False):
+        asyncio.create_task(DSACommentDMService().poll_and_reply_pdf_comments(dry_run=False))
 
     due_slot = None
     if is_within_slot_window(now, settings.slot1_time, window_minutes=45) and pub_today == 0:

@@ -143,7 +143,7 @@ async def scheduler_loop() -> None:
     while _is_running:
         try:
             tick_counter += 1
-            if tick_counter % 4 == 1:
+            if tick_counter % 4 == 1 and getattr(settings, "enable_comment_dm_polling", False):
                 try:
                     from backend.app.dsa.comment_dm import DSACommentDMService
                     await DSACommentDMService().poll_and_reply_pdf_comments(dry_run=False)
