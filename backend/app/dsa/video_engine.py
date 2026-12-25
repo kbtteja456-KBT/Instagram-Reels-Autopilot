@@ -511,9 +511,9 @@ async def _synthesize_voice(
     """
     clean = text.replace("&", " and ").strip()
     style_prompt = (
-        "Speak slowly, warmly, clearly, and patiently in simple conversational Telugu-English "
-        "like a helpful friend teaching a 1st-year college beginner who has zero coding background — "
-        "pause briefly between sentences, never rush, pronounce every English and Telugu word clearly:"
+        "Speak energetically, warmly, and clearly in natural Telugu-English (Tenglish) "
+        "like a friendly Telugu tech mentor explaining a coding interview puzzle cleanly — "
+        "keep the exact same single male voice, crisp steady pace, and clear brief pauses between paragraphs:"
     )
     model_name = getattr(settings, "gemini_tts_model", "gemini-2.5-pro-preview-tts")
     voice_name = getattr(settings, "gemini_tts_voice", "Charon")
@@ -544,7 +544,7 @@ async def _synthesize_voice(
 
     for idx, v in enumerate(["en-IN-PrabhatNeural", "en-IN-PrabhatNeural", "en-US-AndrewNeural"]):
         try:
-            comm = edge_tts.Communicate(text=clean, voice=v, rate="+0%", pitch="+0Hz")
+            comm = edge_tts.Communicate(text=clean, voice=v, rate="+12%", pitch="+0Hz")
             await comm.save(str(out_mp3))
             dur = probe_audio_duration(str(out_mp3))
             if dur > 0.5:
@@ -553,6 +553,63 @@ async def _synthesize_voice(
             logger.warning(f"[DSAEngine] Edge-TTS attempt {idx + 1}/3 ({v}) failed: {err}")
             await asyncio.sleep(1.2 * (idx + 1))
     raise RuntimeError("All TTS synthesis providers failed.")
+
+
+def _find_beat_split_points(
+    wav_path: Path,
+    total_dur: float,
+    beats: List[DSABeatSpec],
+    ffmpeg_bin: str,
+) -> List[float]:
+    """Find natural pause midpoints inside a single-speaker full-script audio file.
+
+    Returns len(beats) + 1 monotonic timestamps [0.0, s1, ..., total_dur].
+    """
+    if len(beats) <= 1:
+        return [0.0, total_dur]
+
+    # Estimate proportional expected boundary times based on spoken character counts
+    weights = [max(10, len((b.narration_tenglish or "").strip())) for b in beats]
+    w_sum = sum(weights)
+    expected: List[float] = []
+    acc = 0.0
+    for w in weights[:-1]:
+        acc += w / w_sum
+        expected.append(acc * total_dur)
+
+    # Detect real silence pauses inside the single-speaker audio
+    proc = subprocess.run(
+        [ffmpeg_bin, "-i", str(wav_path), "-af", "silencedetect=noise=-32dB:d=0.30", "-f", "null", "-"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    starts = [float(x) for x in re.findall(r"silence_start:\s*([0-9.]+)", proc.stderr or "")]
+    ends = [float(x) for x in re.findall(r"silence_end:\s*([0-9.]+)", proc.stderr or "")]
+    mids: List[float] = []
+    for i, s_t in enumerate(starts):
+        e_t = ends[i] if i < len(ends) else total_dur
+        if s_t > 1.2 and e_t < total_dur - 1.2 and (e_t - s_t) >= 0.28:
+            mids.append((s_t + e_t) / 2.0)
+
+    # Snap each expected boundary greedily to the closest unused natural pause
+    splits: List[float] = [0.0]
+    min_gap = 2.5
+    prev = 0.0
+    for idx, exp_t in enumerate(expected):
+        rem = len(expected) - idx - 1
+        max_allowed = total_dur - (rem + 1) * min_gap
+        cands = [m for m in mids if prev + min_gap <= m <= max_allowed and abs(m - exp_t) <= 6.5]
+        if cands:
+            chosen = min(cands, key=lambda m: abs(m - exp_t))
+        else:
+            chosen = max(prev + min_gap, min(max_allowed, exp_t))
+        splits.append(round(chosen, 3))
+        prev = chosen
+    splits.append(round(total_dur, 3))
+    return splits
 
 
 async def render_dsa_reel(
@@ -616,29 +673,39 @@ async def render_dsa_reel(
         mixed_audio = cached_master
         tts_sources = ["cached_gemini_tts:gemini-2.5-flash-preview-tts:Charon"]
     else:
-        # 1. Synthesize Voiceover per Beat (and cache permanently in audio_cache/)
+        # 1. SINGLE-CALL UNIFIED VOICE SYNTHESIS (100% same person's voice, tone & energy throughout!)
         beat_timings: List[Tuple[DSABeatSpec, Path, float, float]] = []
         padded_wavs: List[Path] = []
-        tts_sources = []
         sfx_events: List[Tuple[float, Path, float]] = []
-
         sfx_root = Path(settings.media_storage_dir) / "assets" / "sfx"
-        t_cur = 0.0
-        for b in pkg.beats:
-            mp3_p = audio_cache_dir / f"dsa_{pkg.problem_index:02d}_beat_{b.beat_number:02d}.mp3"
-            if reuse_cached_audio and mp3_p.exists() and mp3_p.stat().st_size > 2000:
-                sp_dur = probe_audio_duration(str(mp3_p))
-                tts_tag = "cached_gemini_tts:gemini-2.5-flash-preview-tts:Charon"
-            else:
-                sp_dur, tts_tag = await _synthesize_voice(
-                    b.narration_tenglish,
-                    mp3_p,
-                    strict_voice_pool=strict_voice_pool,
-                    problem_title=f"#{pkg.problem_index} {pkg.title}",
-                )
-            tts_sources.append(tts_tag)
-            b_dur = round(max(4.5, sp_dur + 0.85), 2)
 
+        full_script = "\n\n".join(b.narration_tenglish.strip() for b in pkg.beats)
+        full_voice_mp3 = audio_cache_dir / f"dsa_{pkg.problem_index:02d}_full_voice.mp3"
+        if reuse_cached_audio and full_voice_mp3.exists() and full_voice_mp3.stat().st_size > 4000:
+            full_dur = probe_audio_duration(str(full_voice_mp3))
+            tts_tag = "cached_single_voice:gemini-2.5-flash-preview-tts:Charon"
+        else:
+            full_dur, tts_tag = await _synthesize_voice(
+                full_script,
+                full_voice_mp3,
+                strict_voice_pool=strict_voice_pool,
+                problem_title=f"#{pkg.problem_index} {pkg.title}",
+            )
+        tts_sources = [tts_tag]
+        logger.info(f"[DSAEngine] Single-voice master synthesized ({full_dur:.2f}s via {tts_tag})")
+
+        split_pts = _find_beat_split_points(full_voice_mp3, full_dur, pkg.beats, ffmpeg_bin)
+        t_cur = 0.0
+        for i, b in enumerate(pkg.beats):
+            s0, s1 = split_pts[i], split_pts[i + 1]
+            seg_dur = round(max(2.0, s1 - s0), 3)
+            mp3_p = audio_cache_dir / f"dsa_{pkg.problem_index:02d}_beat_{b.beat_number:02d}.mp3"
+            subprocess.run(
+                [ffmpeg_bin, "-y", "-ss", f"{s0:.3f}", "-i", str(full_voice_mp3), "-t", f"{seg_dur:.3f}", "-ar", "48000", "-ac", "2", str(mp3_p)],
+                capture_output=True,
+                check=True,
+            )
+            b_dur = round(max(3.6, seg_dur + 0.35), 2)
             pad_wav = work_dir / f"beat_{b.beat_number:02d}_pad.wav"
             subprocess.run(
                 [ffmpeg_bin, "-y", "-i", str(mp3_p), "-af", f"apad=whole_dur={b_dur}", "-ar", "48000", "-ac", "2", str(pad_wav)],
