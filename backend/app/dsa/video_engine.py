@@ -726,7 +726,7 @@ async def render_dsa_reel(
         [
             ffmpeg_bin, "-y", "-i", str(raw_vid), "-i", str(mixed_audio),
             "-vf", f"ass='{ass_esc}'",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-threads", "2",
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
             "-movflags", "+faststart", "-shortest", str(out_mp4),
         ],

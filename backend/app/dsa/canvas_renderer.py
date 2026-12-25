@@ -865,7 +865,7 @@ def render_30fps_canvas_video(
         [
             ffmpeg_bin, "-y",
             "-f", "image2pipe", "-vcodec", "mjpeg", "-framerate", str(FPS), "-i", "-",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-threads", "2",
             str(out_silent_mp4),
         ],
         stdin=subprocess.PIPE,
@@ -875,10 +875,12 @@ def render_30fps_canvas_video(
 
     try:
         with sync_playwright() as pw:
-            browser = pw.chromium.launch()
+            browser = pw.chromium.launch(
+                args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-setuid-sandbox", "--disable-gpu"]
+            )
             page = browser.new_page(viewport={"width": WIDTH, "height": HEIGHT})
             page.set_content(html, wait_until="load")
-            batch_size = 45
+            batch_size = 12
             for start_f in range(0, total_frames, batch_size):
                 cnt = min(batch_size, total_frames - start_f)
                 b64_frames = page.evaluate(f"window.renderBatch({start_f}, {cnt}, {FPS})")

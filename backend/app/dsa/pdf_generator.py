@@ -282,7 +282,9 @@ def _wrap_pdf_html(title: str, subtitle: str, body_html: str) -> str:
 def _render_html_to_pdf(full_html: str, out_pdf: Path) -> Path:
     out_pdf.parent.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as pw:
-        browser = pw.chromium.launch()
+        browser = pw.chromium.launch(
+            args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-setuid-sandbox", "--disable-gpu"]
+        )
         page = browser.new_page()
         page.set_content(full_html, wait_until="load")
         page.pdf(
