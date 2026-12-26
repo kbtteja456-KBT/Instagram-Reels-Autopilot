@@ -31,6 +31,7 @@ const ctx = document.getElementById('c').getContext('2d');
 const SPEC = __SPEC_JSON__;
 
 function clamp(v, lo=0, hi=1) { return Math.max(lo, Math.min(hi, v)); }
+function lerp(a, b, t) { return a + (b - a) * t; }
 function easeOutBack(x) {
   const c1 = 1.70158, c3 = c1 + 1;
   return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
