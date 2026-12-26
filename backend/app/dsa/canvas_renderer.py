@@ -190,6 +190,9 @@ function drawMascot(x, y, t, mood='neutral') {
 }
 
 function drawIsoBar(x, yBot, w, h, dx, dy, colors, active=false, dashedOnly=false) {
+  if (![x, yBot, w, h, dx, dy].every(Number.isFinite)) {
+    return { tx: 0, ty: 0 };
+  }
   if (dashedOnly) {
     ctx.save();
     ctx.setLineDash([7, 6]);
