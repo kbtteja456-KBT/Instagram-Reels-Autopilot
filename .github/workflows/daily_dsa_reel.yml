@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       slot:
-        description: "Slot to run (1 = Morning 07:00 IST, 2 = Evening 18:00 IST)"
+        description: "Slot to run (1 = Morning 07:00 IST — daily single post)"
         required: true
-        default: "2"
+        default: "1"
         type: choice
         options:
           - "1"
@@ -78,7 +78,7 @@ jobs:
           ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
           JWT_SECRET: ${{ secrets.JWT_SECRET }}
           TIMEZONE: Asia/Kolkata
-          DAILY_REEL_LIMIT: "2"
+          DAILY_REEL_LIMIT: "1"
           ZERO_COST_MODE: "true"
           ENABLE_INTERNAL_SCHEDULER: "false"
         run: |

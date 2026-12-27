@@ -27,22 +27,13 @@ class DSADailyScheduler:
         self.store = store or DSAStore()
 
     async def pick_next_problem_index(self, slot_index: int) -> Optional[int]:
-        """Select the next unpublished DSA problem with zero duplicate LeetCode numbers."""
+        """Select the next unpublished DSA problem strictly in order with zero duplicate LeetCode numbers."""
         states = await self.store.list_states()
         published_lc = {s.leetcode_number for s in states if s.publish_status == "PUBLISHED"}
-        # First prefer matching slot parity (slot 1 = morning, slot 2 = evening), then any remaining
-        preferred = [
-            s for s in states
-            if s.publish_status != "PUBLISHED"
-            and s.slot_number == slot_index
-            and s.leetcode_number not in published_lc
-        ]
-        if preferred:
-            return preferred[0].problem_index
-        remaining = [
-            s for s in states
-            if s.publish_status != "PUBLISHED" and s.leetcode_number not in published_lc
-        ]
+        remaining = sorted(
+            (s for s in states if s.publish_status != "PUBLISHED" and s.leetcode_number not in published_lc),
+            key=lambda s: s.problem_index,
+        )
         return remaining[0].problem_index if remaining else None
 
     async def execute_daily_slot(

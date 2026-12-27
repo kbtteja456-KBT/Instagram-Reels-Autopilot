@@ -37,7 +37,7 @@ class InstagramAgent(BaseAgent):
 
         filename = os.path.basename(video_filepath)
 
-        # 2 & 3. Container Creation + Polling (Resumable first; auto-fallback to Catbox CDN if upload OR polling stalls)
+        # 2 & 3. Container Creation + Polling (Resumable first; auto-fallback to 2 fresh Catbox CDN containers)
         creation_id = None
         try:
             self.log("[Stage 1/4] Uploading video binary directly to Meta via Resumable Upload (No tunnel needed)...")
@@ -46,18 +46,28 @@ class InstagramAgent(BaseAgent):
                 caption=caption
             )
             self.log(f"[Stage 2/4] Polling resumable container {creation_id} for transcoding completion...")
-            await self.client.poll_container_status(creation_id=creation_id)
+            await self.client.poll_container_status(creation_id=creation_id, max_wait_seconds=240)
         except Exception as resumable_err:
             self.log(f"Resumable upload/polling notice: {resumable_err}. Falling back to hosted public CDN container...", level="WARNING")
-            cdn_url = await self.client.upload_video_to_public_cdn(video_filepath=video_filepath)
-            creation_id = await self.client.create_reel_container(
-                video_filename=filename,
-                caption=caption,
-                video_url=cdn_url,
-                cover_image_url=cover_image_url
-            )
-            self.log(f"[Stage 2/4] Polling CDN container {creation_id} for transcoding completion...")
-            await self.client.poll_container_status(creation_id=creation_id)
+            last_cdn_err: Optional[Exception] = None
+            for cdn_attempt in (1, 2):
+                try:
+                    cdn_url = await self.client.upload_video_to_public_cdn(video_filepath=video_filepath)
+                    creation_id = await self.client.create_reel_container(
+                        video_filename=filename,
+                        caption=caption,
+                        video_url=cdn_url,
+                        cover_image_url=cover_image_url
+                    )
+                    self.log(f"[Stage 2/4] Polling CDN container {creation_id} (attempt {cdn_attempt}/2)...")
+                    await self.client.poll_container_status(creation_id=creation_id, max_wait_seconds=240)
+                    last_cdn_err = None
+                    break
+                except Exception as cdn_exc:
+                    last_cdn_err = cdn_exc
+                    self.log(f"CDN container attempt {cdn_attempt}/2 failed: {cdn_exc}", level="WARNING")
+            if last_cdn_err is not None:
+                raise last_cdn_err
 
         # 4. Publication
         self.log(f"[Stage 3/4] Publishing container {creation_id} to Instagram feed...")

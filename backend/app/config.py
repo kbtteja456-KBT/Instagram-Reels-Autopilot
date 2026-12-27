@@ -119,7 +119,7 @@ class Settings(BaseSettings):
     timezone: str = "Asia/Kolkata"
     slot1_time: str = "07:00"
     slot2_time: str = "18:00"
-    daily_reel_limit: int = 2
+    daily_reel_limit: int = 1
     media_storage_dir: str = "./media_storage"
     enable_internal_scheduler: bool = False
     niche: str = "General / New Concept"
