@@ -1,11 +1,6 @@
 name: Daily DSA Reel Renderer & Publisher
 
 on:
-  schedule:
-    # 07:00 IST = 01:30 UTC (Slot 1 — Morning)
-    - cron: "30 1 * * *"
-    # 18:00 IST = 12:30 UTC (Slot 2 — Evening)
-    - cron: "30 12 * * *"
   workflow_dispatch:
     inputs:
       slot:
