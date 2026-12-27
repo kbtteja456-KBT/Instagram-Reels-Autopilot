@@ -173,7 +173,28 @@ class DSADailyScheduler:
             ig_user_id=settings.effective_instagram_account_id,
         )
         agent = InstagramAgent(client)
-        pub = await agent.publish_reel(video_filepath=res["video_path"], caption=pkg.instagram_caption)
+        try:
+            pub = await agent.publish_reel(video_filepath=res["video_path"], caption=pkg.instagram_caption)
+        except Exception as pub_exc:
+            err_msg = f"PUBLISH_FAILED: {type(pub_exc).__name__}: {pub_exc}"
+            logger.error(f"[DSAScheduler] Slot {slot_index}: {err_msg}")
+            await self.store.upsert_state(
+                idx,
+                {
+                    "publish_status": "FAILED",
+                    "last_error": err_msg[:500],
+                },
+            )
+            await asyncio.to_thread(
+                send_failure_retry_alert,
+                idx,
+                pkg.title,
+                err_msg[:300],
+                2,
+                2,
+            )
+            return {"status": "FAILED_PUBLISH", "problem_index": idx, "error": err_msg}
+
         updated = await self.store.upsert_state(
             idx,
             {
