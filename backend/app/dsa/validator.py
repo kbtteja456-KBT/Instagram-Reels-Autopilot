@@ -253,6 +253,8 @@ async def verify_post_render(
             errors.append(f"Low FPS detected: {fps} (expected 30fps).")
         if dur < 30.0:
             errors.append(f"Video too short ({dur:.2f}s).")
+        if dur > 89.5:
+            errors.append(f"Video exceeds Meta 90s Reels cap ({dur:.2f}s > 89.5s).")
 
         mean_db = _check_mean_volume_db(mp4_path) if mp4_path.exists() else -99.0
         if mean_db <= -45.0:
@@ -299,6 +301,27 @@ async def verify_post_render(
                     errors.append(f"Audio-to-video duration drift too large (timings={last_t1:.2f}s vs mp4={dur:.2f}s).")
         else:
             errors.append(f"Beat timing file missing: {timings_path}")
+
+        # Per-beat visual progression check (proves animations actually change with each audio beat!)
+        if timings_path.exists() and mp4_path.exists():
+            trows_chk = json.loads(timings_path.read_text(encoding="utf-8"))
+            ffmpeg_bin = get_ffmpeg_binary()
+            beat_kf_dir = base_dir / "keyframes" / "verification"
+            beat_kf_dir.mkdir(parents=True, exist_ok=True)
+            beat_hashes: List[str] = []
+            for tr in trows_chk:
+                mid = round((float(tr["t0"]) + float(tr["t1"])) / 2.0, 2)
+                bfp = beat_kf_dir / f"beat_{mp4_path.stem}_b{tr['beat_number']}.png"
+                subprocess.run(
+                    [ffmpeg_bin, "-y", "-ss", str(mid), "-i", str(mp4_path), "-vframes", "1", str(bfp)],
+                    capture_output=True, check=False,
+                )
+                if bfp.exists() and bfp.stat().st_size > 15000:
+                    beat_hashes.append(hashlib.md5(bfp.read_bytes()).hexdigest()[:12])
+                else:
+                    errors.append(f"Beat #{tr['beat_number']} midpoint ({mid}s) frame blank or missing.")
+            if len(set(beat_hashes)) < max(4, len(trows_chk) - 1):
+                errors.append(f"Static/repeated animation detected across beats ({len(set(beat_hashes))}/{len(trows_chk)} distinct).")
 
         # Keyframe progression check across beats
         kf_dir = base_dir / "keyframes" / "verification"
