@@ -699,6 +699,22 @@ async def render_dsa_reel(
         tts_sources = [tts_tag]
         logger.info(f"[DSAEngine] Single-voice master synthesized ({full_dur:.2f}s via {tts_tag})")
 
+        # Permanent Meta 90s Reels cap safeguard: gentle pitch-preserving tempo fit if narration > 82s
+        if full_dur > 82.0:
+            target_voice_sec = 80.0
+            tempo_ratio = min(1.22, full_dur / target_voice_sec)
+            tmp_fit = full_voice_mp3.with_name(full_voice_mp3.stem + "_fit.mp3")
+            fit_proc = subprocess.run(
+                [ffmpeg_bin, "-y", "-i", str(full_voice_mp3), "-af", f"atempo={tempo_ratio:.4f}", "-ar", "48000", "-ac", "2", str(tmp_fit)],
+                capture_output=True,
+                check=False,
+            )
+            if fit_proc.returncode == 0 and tmp_fit.exists() and tmp_fit.stat().st_size > 4000:
+                tmp_fit.replace(full_voice_mp3)
+                old_dur = full_dur
+                full_dur = probe_audio_duration(str(full_voice_mp3))
+                logger.info(f"[DSAEngine] Tempo-fitted audio {old_dur:.2f}s -> {full_dur:.2f}s (atempo={tempo_ratio:.3f}) to stay safely under Meta 90s cap.")
+
         split_pts = _find_beat_split_points(full_voice_mp3, full_dur, pkg.beats, ffmpeg_bin)
         t_cur = 0.0
         for i, b in enumerate(pkg.beats):
